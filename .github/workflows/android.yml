@@ -65,35 +65,30 @@ jobs:
 
           source = build_file.read_text()
           if "compileOptions" in source:
-              source = re.sub(r"sourceCompatibility\\s*=\\s*JavaVersion\\.VERSION_\\d+", "sourceCompatibility = JavaVersion.VERSION_17", source)
-              source = re.sub(r"targetCompatibility\\s*=\\s*JavaVersion\\.VERSION_\\d+", "targetCompatibility = JavaVersion.VERSION_17", source)
-              source = re.sub(r"sourceCompatibility\\s+JavaVersion\\.VERSION_\\d+", "sourceCompatibility JavaVersion.VERSION_17", source)
-              source = re.sub(r"targetCompatibility\\s+JavaVersion\\.VERSION_\\d+", "targetCompatibility JavaVersion.VERSION_17", source)
+              source = re.sub(r"sourceCompatibility\s*=\s*JavaVersion\.VERSION_\d+", "sourceCompatibility = JavaVersion.VERSION_17", source)
+              source = re.sub(r"targetCompatibility\s*=\s*JavaVersion\.VERSION_\d+", "targetCompatibility = JavaVersion.VERSION_17", source)
+              source = re.sub(r"sourceCompatibility\s+JavaVersion\.VERSION_\d+", "sourceCompatibility JavaVersion.VERSION_17", source)
+              source = re.sub(r"targetCompatibility\s+JavaVersion\.VERSION_\d+", "targetCompatibility JavaVersion.VERSION_17", source)
           else:
-              block = ("\\n    compileOptions {\\n"
-                       "        sourceCompatibility = JavaVersion.VERSION_17\\n"
-                       "        targetCompatibility = JavaVersion.VERSION_17\\n"
-                       "    }\\n") if build_file.suffix == ".kts" else (
-                       "\\n    compileOptions {\\n"
-                       "        sourceCompatibility JavaVersion.VERSION_17\\n"
-                       "        targetCompatibility JavaVersion.VERSION_17\\n"
-                       "    }\\n")
-              source, count = re.subn(r"android\\s*\\{", lambda m: m.group(0) + block, source, count=1)
+              if build_file.suffix == ".kts":
+                  block = "\n    compileOptions {\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }\n"
+              else:
+                  block = "\n    compileOptions {\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }\n"
+              source, count = re.subn(r"android\s*\{", lambda m: m.group(0) + block, source, count=1)
               if count != 1:
                   raise SystemExit("Could not locate android { block to set Java 17")
           build_file.write_text(source)
 
-          # Publish the actual extracted Android project at repository root.
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
           for item in project.iterdir():
               if item.name in {".git", ".github"}:
                   continue
-              target = Path(os.environ["GITHUB_WORKSPACE"]) / item.name
+              target = workspace / item.name
               if item.is_dir():
                   shutil.copytree(item, target, dirs_exist_ok=True)
               else:
                   shutil.copy2(item, target)
 
-          workspace = Path(os.environ["GITHUB_WORKSPACE"])
           subprocess.run(["git", "config", "user.name", "github-actions[bot]"], cwd=workspace, check=True)
           subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=workspace, check=True)
           subprocess.run(["git", "add", "-A"], cwd=workspace, check=True)
@@ -101,7 +96,7 @@ jobs:
           if changed:
               subprocess.run(["git", "commit", "-m", "chore: publish extracted Android project source"], cwd=workspace, check=True)
               subprocess.run(["git", "push"], cwd=workspace, check=True)
-          print("Published extracted project source; Java compile target normalized to 17.")
+          print("Extracted source published; Java target set to 17.")
           PY
           echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           test -f "$GITHUB_WORKSPACE/settings.gradle" || test -f "$GITHUB_WORKSPACE/settings.gradle.kts"
