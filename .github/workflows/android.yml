@@ -32,7 +32,7 @@ jobs:
       - name: Extract Android project source
         run: |
           mkdir -p /tmp/kmx-source
-          unzip releases/KernelManagerX-v0.2.0-source.zip -d /tmp/kmx-source
+          unzip KernelManagerX-v0.2.0-source.zip -d /tmp/kmx-source
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
