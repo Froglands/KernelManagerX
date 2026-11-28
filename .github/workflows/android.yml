@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -36,19 +36,75 @@ jobs:
           test -f KernelManagerX-v0.3.0-source.zip
           mkdir -p /tmp/kmx-source
           unzip -q KernelManagerX-v0.3.0-source.zip -d /tmp/kmx-source
-          PROJECT_DIR="$(find /tmp/kmx-source -name settings.gradle -print -quit)"
-          if [ -z "$PROJECT_DIR" ]; then
-            PROJECT_DIR="$(find /tmp/kmx-source -name settings.gradle.kts -print -quit)"
+          SETTINGS="$(find /tmp/kmx-source -name settings.gradle -print -quit)"
+          if [ -z "$SETTINGS" ]; then
+            SETTINGS="$(find /tmp/kmx-source -name settings.gradle.kts -print -quit)"
           fi
-          if [ -z "$PROJECT_DIR" ]; then
+          if [ -z "$SETTINGS" ]; then
             echo "Could not find Gradle settings file in the extracted archive."
             find /tmp/kmx-source -maxdepth 5 -type f | head -100
             exit 1
           fi
-          PROJECT_DIR="$(dirname "$PROJECT_DIR")"
+          PROJECT_DIR="$(dirname "$SETTINGS")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found Android project at: $PROJECT_DIR"
           test -d "$PROJECT_DIR/app"
+
+      - name: Align JVM target and publish extracted source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, os, shutil, subprocess
+
+          project = Path(os.environ["PROJECT_DIR"])
+          kts = project / "app" / "build.gradle.kts"
+          groovy = project / "app" / "build.gradle"
+          build_file = kts if kts.exists() else groovy
+          if not build_file.exists():
+              raise SystemExit("app/build.gradle(.kts) not found")
+
+          source = build_file.read_text()
+          if "compileOptions" in source:
+              source = re.sub(r"sourceCompatibility\\s*=\\s*JavaVersion\\.VERSION_\\d+", "sourceCompatibility = JavaVersion.VERSION_17", source)
+              source = re.sub(r"targetCompatibility\\s*=\\s*JavaVersion\\.VERSION_\\d+", "targetCompatibility = JavaVersion.VERSION_17", source)
+              source = re.sub(r"sourceCompatibility\\s+JavaVersion\\.VERSION_\\d+", "sourceCompatibility JavaVersion.VERSION_17", source)
+              source = re.sub(r"targetCompatibility\\s+JavaVersion\\.VERSION_\\d+", "targetCompatibility JavaVersion.VERSION_17", source)
+          else:
+              block = ("\\n    compileOptions {\\n"
+                       "        sourceCompatibility = JavaVersion.VERSION_17\\n"
+                       "        targetCompatibility = JavaVersion.VERSION_17\\n"
+                       "    }\\n") if build_file.suffix == ".kts" else (
+                       "\\n    compileOptions {\\n"
+                       "        sourceCompatibility JavaVersion.VERSION_17\\n"
+                       "        targetCompatibility JavaVersion.VERSION_17\\n"
+                       "    }\\n")
+              source, count = re.subn(r"android\\s*\\{", lambda m: m.group(0) + block, source, count=1)
+              if count != 1:
+                  raise SystemExit("Could not locate android { block to set Java 17")
+          build_file.write_text(source)
+
+          # Publish the actual extracted Android project at repository root.
+          for item in project.iterdir():
+              if item.name in {".git", ".github"}:
+                  continue
+              target = Path(os.environ["GITHUB_WORKSPACE"]) / item.name
+              if item.is_dir():
+                  shutil.copytree(item, target, dirs_exist_ok=True)
+              else:
+                  shutil.copy2(item, target)
+
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
+          subprocess.run(["git", "config", "user.name", "github-actions[bot]"], cwd=workspace, check=True)
+          subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=workspace, check=True)
+          subprocess.run(["git", "add", "-A"], cwd=workspace, check=True)
+          changed = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=workspace).returncode != 0
+          if changed:
+              subprocess.run(["git", "commit", "-m", "chore: publish extracted Android project source"], cwd=workspace, check=True)
+              subprocess.run(["git", "push"], cwd=workspace, check=True)
+          print("Published extracted project source; Java compile target normalized to 17.")
+          PY
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          test -f "$GITHUB_WORKSPACE/settings.gradle" || test -f "$GITHUB_WORKSPACE/settings.gradle.kts"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
