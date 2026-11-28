@@ -78,13 +78,13 @@ jobs:
               if count != 1:
                   raise SystemExit("Could not locate android { block to set Java 17")
           build_file.write_text(source)
-          # The app references BuildConfig.DEBUG; explicitly enable BuildConfig generation on AGP 8+.
-          if "buildFeatures" in source:
-              source = re.sub(r"buildFeatures\\s*\\{([^}]*)\\}", lambda m: "buildFeatures {" + m.group(1) + ("\\n        buildConfig = true" if "buildConfig" not in m.group(1) else "") + "\\n    }", source, count=1)
-          else:
-              source, count = re.subn(r"android\\s*\\{", lambda m: m.group(0) + "\\n    buildFeatures { buildConfig = true }\\n", source, count=1)
-              if count != 1:
-                  raise SystemExit("Could not enable BuildConfig generation")
+          # AGP 8+ requires explicit BuildConfig generation when BuildConfig.DEBUG is referenced.
+          source = source.replace(
+              "buildFeatures { compose = true }",
+              "buildFeatures { compose = true; buildConfig = true }"
+          )
+          if "buildConfig = true" not in source:
+              raise SystemExit("Could not enable BuildConfig generation")
           build_file.write_text(source)
 
           workspace = Path(os.environ["GITHUB_WORKSPACE"])
