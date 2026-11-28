@@ -4,7 +4,7 @@ Root-powered Android kernel manager built with Kotlin, Jetpack Compose and libsu
 
 ## Current source release: v0.2.0
 
-The complete Android Studio project is packaged at `releases/KernelManagerX-v0.2.0-source.zip`.
+The complete Android Studio project is packaged in `KernelManagerX-v0.2.0-source.zip` (repository root). Upload the source bundle from the chat attachment to this exact path before running the GitHub Actions build.
 
 ### v0.2.0 features
 - Mandatory root verification through libsu.
