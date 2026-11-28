@@ -36,14 +36,19 @@ jobs:
           test -f KernelManagerX-v0.3.0-source.zip
           mkdir -p /tmp/kmx-source
           unzip -q KernelManagerX-v0.3.0-source.zip -d /tmp/kmx-source
-          PROJECT_DIR="$(find /tmp/kmx-source -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -printf '%h\\n' | head -n 1)"
+          PROJECT_DIR="$(find /tmp/kmx-source -name settings.gradle -print -quit)"
+          if [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR="$(find /tmp/kmx-source -name settings.gradle.kts -print -quit)"
+          fi
           if [ -z "$PROJECT_DIR" ]; then
             echo "Could not find Gradle settings file in the extracted archive."
-            find /tmp/kmx-source -maxdepth 4 -type f | head -100
+            find /tmp/kmx-source -maxdepth 5 -type f | head -100
             exit 1
           fi
+          PROJECT_DIR="$(dirname "$PROJECT_DIR")"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found Android project at: $PROJECT_DIR"
+          test -d "$PROJECT_DIR/app"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
