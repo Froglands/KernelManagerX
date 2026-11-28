@@ -11,8 +11,7 @@
 - Dynamic GPU devfreq discovery using available frequency tables and control nodes.
 - Qualcomm KGSL preference when present, with generic GPU/devfreq fallback for other vendor implementations that expose compatible nodes.
 - GPU min/max controls with validation and read-back verification.
-- Generic thermal-zone discovery with invalid/sentinel filtering.
-- Battery supply discovery by its reported power-supply type, with a conventional battery-path fallback.
+- Thermal sensor filtering and standard power-supply battery telemetry.
 - Unsupported controls are reported unavailable rather than simulated.
 
 ### Compatibility model
@@ -20,7 +19,7 @@ KMX targets rooted Android devices. Actual controls depend on kernel interfaces,
 
 Current limitations: GPU support is not yet universal. Mali, PowerVR, and vendor-specific interfaces that do not expose compatible devfreq nodes need dedicated backends. Per-app profiles, boot-time profiles, charging controls, advanced scheduler controls, and broad device-matrix testing are not yet implemented.
 
-## Build
+## Build locally
 Requirements: JDK 17, Android SDK Platform 36, Android Build Tools 36.0.0, Gradle 8.11.1.
 
 ```bash
@@ -28,8 +27,6 @@ gradle --no-daemon :app:assembleDebug
 ```
 
 APK output: `app/build/outputs/apk/debug/app-debug.apk`
-
-GitHub Actions builds the debug APK from `KernelManagerX-v0.3.0-source.zip` on pushes to `main` or by manual dispatch. Download the artifact named `KernelManagerX-debug-v0.3.0` from the completed workflow run.
 
 ## Safety
 - Root access is required for privileged controls.
@@ -39,4 +36,4 @@ GitHub Actions builds the debug APK from `KernelManagerX-v0.3.0-source.zip` on p
 - Kernel drivers, thermal frameworks, SELinux, or vendor services may reject or override changes.
 - Incorrect tuning can cause instability, overheating, or battery drain. Test incrementally.
 
-**Universal is the compatibility goal, not a claim that every feature already works on every Android device.**
+KMX is an early development project. “Universal” is the compatibility goal, not a claim that every feature already works on every Android device.

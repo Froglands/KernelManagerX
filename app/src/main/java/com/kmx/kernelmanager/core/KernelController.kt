@@ -1,0 +1,215 @@
+package com.kmx.kernelmanager.core
+
+import com.topjohnwu.superuser.Shell
+import java.util.Locale
+
+data class CpuPolicy(
+    val path: String,
+    val label: String,
+    val relatedCpus: String,
+    val driver: String,
+    val governor: String,
+    val governors: List<String>,
+    val frequencies: List<Long>,
+    val minFreq: Long,
+    val maxFreq: Long,
+    val currentFreq: Long,
+    val waltHispeedFreq: String,
+    val waltHispeedLoad: String
+)
+
+data class GpuInfo(
+    val path: String,
+    val name: String,
+    val governor: String,
+    val governors: List<String>,
+    val frequencies: List<Long>,
+    val minFreq: Long,
+    val maxFreq: Long,
+    val currentFreq: Long,
+    val busy: String
+)
+
+data class ThermalReading(val name: String, val celsius: Double)
+
+data class DeviceSnapshot(
+    val kernel: String = "Unknown",
+    val cpuPolicies: List<CpuPolicy> = emptyList(),
+    val gpu: GpuInfo? = null,
+    val thermals: List<ThermalReading> = emptyList(),
+    val batteryLevel: String = "—",
+    val batteryTemp: String = "—",
+    val batteryVoltage: String = "—",
+    val batteryCurrent: String = "—",
+    val batteryStatus: String = "—",
+    val errors: List<String> = emptyList()
+)
+
+object KernelController {
+    private const val DEVFREQ_ROOT = "/sys/class/devfreq"
+    private const val KGSL_PATH = "/sys/class/kgsl/kgsl-3d0"
+
+    fun execute(command: String): Pair<Boolean, String> {
+        return try {
+            val result = Shell.cmd(command).exec()
+            val output = (result.out + result.err).joinToString("\n").trim()
+            result.isSuccess to output
+        } catch (t: Throwable) {
+            false to (t.message ?: "Root command failed")
+        }
+    }
+
+    private fun read(path: String): String {
+        val (ok, out) = execute("cat '$path' 2>/dev/null")
+        return if (ok) out.trim() else ""
+    }
+
+    private fun readLong(path: String): Long? = read(path).toLongOrNull()
+
+    private fun listLongs(path: String): List<Long> =
+        read(path).split(Regex("\\s+")).mapNotNull { it.toLongOrNull() }.distinct().sorted()
+
+    fun snapshot(): DeviceSnapshot {
+        val policies = mutableListOf<CpuPolicy>()
+        val policyPaths = execute("ls -d /sys/devices/system/cpu/cpufreq/policy* 2>/dev/null").second
+            .lineSequence().map(String::trim)
+            .filter { it.startsWith("/sys/devices/system/cpu/cpufreq/policy") }
+            .sortedBy { it.substringAfterLast("policy").toIntOrNull() ?: Int.MAX_VALUE }
+        for (path in policyPaths) {
+            val freqs = listLongs("$path/scaling_available_frequencies")
+            policies += CpuPolicy(
+                path = path,
+                label = "CPU Cluster ${policies.size + 1}",
+                relatedCpus = read("$path/related_cpus"),
+                driver = read("$path/scaling_driver"),
+                governor = read("$path/scaling_governor"),
+                governors = read("$path/scaling_available_governors").split(Regex("\\s+")).filter(String::isNotBlank),
+                frequencies = freqs,
+                minFreq = readLong("$path/scaling_min_freq") ?: 0,
+                maxFreq = readLong("$path/scaling_max_freq") ?: 0,
+                currentFreq = readLong("$path/scaling_cur_freq") ?: 0,
+                waltHispeedFreq = read("$path/walt/hispeed_freq"),
+                waltHispeedLoad = read("$path/walt/hispeed_load")
+            )
+        }
+
+        // Discover GPU/devfreq controllers dynamically instead of assuming a Qualcomm KGSL path.
+        val devfreqPaths = execute("ls -d $DEVFREQ_ROOT/* 2>/dev/null").second
+            .lineSequence()
+            .map(String::trim)
+            .filter { it.startsWith("$DEVFREQ_ROOT/") }
+            .filter { execute("[ -r '$it/available_frequencies' ] && [ -r '$it/min_freq' ] && [ -r '$it/max_freq' ]").first }
+            .toList()
+        val gpuPath = devfreqPaths.firstOrNull { it.contains("kgsl", true) }
+            ?: devfreqPaths.firstOrNull { path ->
+                val label = read("$path/name") + " " + path.substringAfterLast('/')
+                label.contains("gpu", true) || label.contains("mali", true) ||
+                    label.contains("adreno", true) || label.contains("kgsl", true)
+            }
+        val gpu = gpuPath?.let { path ->
+            val label = read("$path/name").ifBlank { path.substringAfterLast('/') }
+            val kgslBusy = if (path.contains("kgsl", true)) read("$KGSL_PATH/gpu_busy_percentage") else ""
+            GpuInfo(
+                path = path,
+                name = label,
+                governor = read("$path/governor"),
+                governors = read("$path/available_governors").split(Regex("\\s+")).filter(String::isNotBlank),
+                frequencies = listLongs("$path/available_frequencies"),
+                minFreq = readLong("$path/min_freq") ?: 0,
+                maxFreq = readLong("$path/max_freq") ?: 0,
+                currentFreq = readLong("$path/cur_freq") ?: if (path.contains("kgsl", true)) readLong("$KGSL_PATH/gpuclk") ?: 0 else 0,
+                busy = kgslBusy.ifBlank { read("$path/load") }.ifBlank { "Not exposed" }
+            )
+        }
+
+        val thermals = mutableListOf<ThermalReading>()
+        val thermalList = execute("ls -d /sys/class/thermal/thermal_zone* 2>/dev/null").second
+        thermalList.lineSequence().filter { it.startsWith("/sys/class/thermal/thermal_zone") }.forEach { zone ->
+            val type = read("$zone/type")
+            val raw = read("$zone/temp").toLongOrNull() ?: return@forEach
+            // Qualcomm thermal values can be millidegrees Celsius. Ignore level indicators and invalid sentinels.
+            val normalizedType = type.lowercase(Locale.ROOT)
+            // Linux thermal zones normally report millidegrees; exclude level/step counters and sentinels.
+            if (raw in 1000..150000 && !normalizedType.contains("level") &&
+                !normalizedType.contains("step") && !normalizedType.contains("state")) {
+                thermals += ThermalReading(type.ifBlank { zone.substringAfterLast("/") }, raw / 1000.0)
+            }
+        }
+
+        val powerSupplyPaths = execute("ls -d /sys/class/power_supply/* 2>/dev/null").second
+            .lineSequence().map(String::trim)
+            .filter { it.startsWith("/sys/class/power_supply/") }
+            .toList()
+        val batteryPath = powerSupplyPaths.firstOrNull {
+            read("$it/type").equals("Battery", ignoreCase = true)
+        } ?: powerSupplyPaths.firstOrNull { it.substringAfterLast('/').equals("battery", true) }
+        fun battery(name: String) = batteryPath?.let { read("$it/$name") }.orEmpty()
+        return DeviceSnapshot(
+            kernel = read("/proc/sys/kernel/osrelease"),
+            cpuPolicies = policies,
+            gpu = gpu,
+            thermals = thermals.sortedByDescending { it.celsius },
+            batteryLevel = battery("capacity").ifBlank { "—" },
+            batteryTemp = battery("temp").toLongOrNull()?.let { String.format(Locale.US, "%.1f°C", it / 10.0) } ?: "—",
+            batteryVoltage = battery("voltage_now").toLongOrNull()?.let { String.format(Locale.US, "%.2f V", it / 1_000_000.0) } ?: "—",
+            batteryCurrent = battery("current_now").toLongOrNull()?.let { String.format(Locale.US, "%.0f mA", it / 1000.0) } ?: "—",
+            batteryStatus = battery("status").ifBlank { "—" }
+        )
+    }
+
+    fun setCpuRange(policy: CpuPolicy, newMin: Long, newMax: Long): Pair<Boolean, String> {
+        if (newMin > newMax) return false to "Minimum frequency cannot exceed maximum."
+        if (policy.frequencies.isNotEmpty() &&
+            (newMin !in policy.frequencies || newMax !in policy.frequencies)) {
+            return false to "Frequency is not in the kernel's available frequency table."
+        }
+        val currentMin = readLong("${policy.path}/scaling_min_freq") ?: return false to "Cannot read current minimum."
+        val currentMax = readLong("${policy.path}/scaling_max_freq") ?: return false to "Cannot read current maximum."
+        val minPath = "${policy.path}/scaling_min_freq"
+        val maxPath = "${policy.path}/scaling_max_freq"
+
+        // Keep every intermediate min/max pair valid to avoid transient EINVAL.
+        val commands = when {
+            newMax < currentMin -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
+            newMin > currentMax -> "echo $newMax > '$maxPath' && echo $newMin > '$minPath'"
+            else -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
+        }
+        val result = execute(commands)
+        if (!result.first) return false to "Kernel rejected CPU range: ${result.second}"
+        val verifiedMin = readLong(minPath)
+        val verifiedMax = readLong(maxPath)
+        return if (verifiedMin == newMin && verifiedMax == newMax) true to "CPU limits applied and verified."
+        else false to "Write returned, but read-back verification did not match."
+    }
+
+    fun setCpuGovernor(policy: CpuPolicy, governor: String): Pair<Boolean, String> {
+        if (governor !in policy.governors) return false to "Governor is not listed by this kernel."
+        val path = "${policy.path}/scaling_governor"
+        val result = execute("echo '$governor' > '$path'")
+        if (!result.first) return false to "Governor write failed: ${result.second}"
+        return if (read(path) == governor) true to "Governor applied and verified."
+        else false to "Governor read-back did not match."
+    }
+
+    fun setGpuRange(gpu: GpuInfo, newMin: Long, newMax: Long): Pair<Boolean, String> {
+        if (newMin > newMax) return false to "GPU minimum cannot exceed maximum."
+        if (gpu.frequencies.isNotEmpty() &&
+            (newMin !in gpu.frequencies || newMax !in gpu.frequencies)) {
+            return false to "GPU frequency is not in the driver's available table."
+        }
+        val minPath = "${gpu.path}/min_freq"
+        val maxPath = "${gpu.path}/max_freq"
+        val currentMin = readLong(minPath) ?: return false to "Cannot read GPU minimum."
+        val currentMax = readLong(maxPath) ?: return false to "Cannot read GPU maximum."
+        val commands = when {
+            newMax < currentMin -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
+            newMin > currentMax -> "echo $newMax > '$maxPath' && echo $newMin > '$minPath'"
+            else -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
+        }
+        val result = execute(commands)
+        if (!result.first) return false to "GPU driver rejected limits: ${result.second}"
+        return if (readLong(minPath) == newMin && readLong(maxPath) == newMax)
+            true to "GPU limits applied and verified."
+        else false to "GPU read-back verification failed."
+    }
+}
