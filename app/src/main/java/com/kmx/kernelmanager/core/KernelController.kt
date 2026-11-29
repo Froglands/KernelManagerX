@@ -79,6 +79,8 @@ data class DeviceSnapshot(
     val usbType: String = "—",
     val usbVoltage: String = "—",
     val usbCurrent: String = "—",
+    val usbCurrentLimit: String = "—",
+    val usbCurrentSource: String = "—",
     val usbPower: String = "—",
     val errors: List<String> = emptyList()
 )
@@ -88,6 +90,17 @@ object KernelController {
     private const val KGSL_PATH = "/sys/class/kgsl/kgsl-3d0"
     private val previousCpuTicks = mutableMapOf<String, Pair<Long, Long>>()
     @Volatile private var cachedGraphicsInfo: GraphicsInfo? = null
+    @Volatile private var cachedPowerSupplyPaths: Pair<Long, List<String>>? = null
+    @Volatile private var lastSnapshot: DeviceSnapshot? = null
+    fun cachedSnapshot(): DeviceSnapshot? = lastSnapshot
+    private fun powerSupplyPaths(): List<String> {
+        val now = System.currentTimeMillis()
+        cachedPowerSupplyPaths?.let { if (now - it.first < 5_000L) return it.second }
+        val paths = execute("ls -d /sys/class/power_supply/* 2>/dev/null").second.lineSequence()
+            .map(String::trim).filter { it.startsWith("/sys/class/power_supply/") }.toList()
+        cachedPowerSupplyPaths = now to paths
+        return paths
+    }
 
     fun execute(command: String): Pair<Boolean, String> {
         return try {
