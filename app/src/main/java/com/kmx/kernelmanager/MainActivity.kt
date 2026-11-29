@@ -294,10 +294,6 @@ private fun KernelManagerXApp() {
                         }
                     }
                 }
-                item {
-                    Text("KM X v0.3.0 • Hardware-aware controller", color = Color(0xFF667482),
-                        fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                }
             }
         }
     }
@@ -436,7 +432,7 @@ private fun CpuCoreControlCard(
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text("CPU CORE CONTROL", fontWeight = FontWeight.Bold)
-                Text("\${cores.count { it.isOnline }} / \${cores.size} cores online", color = Muted, fontSize = 10.sp)
+                Text("${cores.count { it.isOnline }} / ${cores.size} cores online", color = Muted, fontSize = 10.sp)
             }
             Surface(color = Color(0xFF15352F), shape = RoundedCornerShape(50)) {
                 Text("HOTPLUG", Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -450,7 +446,7 @@ private fun CpuCoreControlCard(
             cores.forEach { core ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("CPU \${core.id}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Text("CPU ${core.id}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                         Text(
                             when {
                                 !core.canToggle -> "Always online / not controllable"
