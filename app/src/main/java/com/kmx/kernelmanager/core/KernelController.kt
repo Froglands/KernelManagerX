@@ -32,11 +32,23 @@ data class GpuInfo(
 
 data class ThermalReading(val name: String, val celsius: Double)
 
+data class MemoryInfo(
+    val totalMb: Long = 0,
+    val usedMb: Long = 0,
+    val availableMb: Long = 0,
+    val zramTotalMb: Long = 0,
+    val zramUsedMb: Long = 0,
+    val zramOriginalMb: Long = 0,
+    val zramCompressedMb: Long = 0,
+    val loadAverage: String = "—"
+)
+
 data class DeviceSnapshot(
     val kernel: String = "Unknown",
     val cpuPolicies: List<CpuPolicy> = emptyList(),
     val gpu: GpuInfo? = null,
     val thermals: List<ThermalReading> = emptyList(),
+    val memory: MemoryInfo = MemoryInfo(),
     val batteryLevel: String = "—",
     val batteryTemp: String = "—",
     val batteryVoltage: String = "—",
@@ -136,6 +148,30 @@ object KernelController {
             }
         }
 
+        // RAM and zRAM telemetry: values are read from Linux procfs/sysfs when exposed.
+        val memInfo = read("/proc/meminfo")
+        fun memKb(key: String): Long = Regex("(?m)^$key:\\s+(\\d+)\\s+kB").find(memInfo)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val memTotal = memKb("MemTotal")
+        val memAvailable = memKb("MemAvailable").takeIf { it > 0 } ?: (memKb("MemFree") + memKb("Buffers") + memKb("Cached"))
+        val zramPath = execute("ls -d /sys/block/zram* 2>/dev/null").second.lineSequence()
+            .map(String::trim).firstOrNull { it.startsWith("/sys/block/zram") }
+        val zramStats = zramPath?.let { read("$it/mm_stat").split(Regex("\\s+")).mapNotNull(String::toLongOrNull) }.orEmpty()
+        val zramDiskBytes = zramPath?.let { readLong("$it/disksize") } ?: 0L
+        val zramMemoryBytes = zramStats.getOrNull(2) ?: 0L
+        val zramOriginalBytes = zramStats.getOrNull(0) ?: 0L
+        val zramCompressedBytes = zramStats.getOrNull(1) ?: 0L
+        val loadAverage = read("/proc/loadavg").split(Regex("\\s+")).take(3).joinToString(" ").ifBlank { "—" }
+        val memoryInfo = MemoryInfo(
+            totalMb = memTotal / 1024,
+            usedMb = (memTotal - memAvailable).coerceAtLeast(0) / 1024,
+            availableMb = memAvailable / 1024,
+            zramTotalMb = zramDiskBytes / 1_048_576,
+            zramUsedMb = zramMemoryBytes / 1_048_576,
+            zramOriginalMb = zramOriginalBytes / 1_048_576,
+            zramCompressedMb = zramCompressedBytes / 1_048_576,
+            loadAverage = loadAverage
+        )
+
         val powerSupplyPaths = execute("ls -d /sys/class/power_supply/* 2>/dev/null").second
             .lineSequence().map(String::trim)
             .filter { it.startsWith("/sys/class/power_supply/") }
@@ -149,6 +185,7 @@ object KernelController {
             cpuPolicies = policies,
             gpu = gpu,
             thermals = thermals.sortedByDescending { it.celsius },
+            memory = memoryInfo,
             batteryLevel = battery("capacity").ifBlank { "—" },
             batteryTemp = battery("temp").toLongOrNull()?.let { String.format(Locale.US, "%.1f°C", it / 10.0) } ?: "—",
             batteryVoltage = battery("voltage_now").toLongOrNull()?.let { String.format(Locale.US, "%.2f V", it / 1_000_000.0) } ?: "—",
