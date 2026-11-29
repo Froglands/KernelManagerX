@@ -378,9 +378,19 @@ private fun DisplayControlCard() {
             nightLight = values.third.first == "1"
             rates = values.third.second
             selectedRate = values.third.second.firstOrNull { it == values.third.third?.toInt() }
-            message = "Settings loaded. Apply to save changes."
+            message = "Live controls ready."
         }
         loading = false
+    }
+    LaunchedEffect(brightness, temperature, nightLight, selectedRate, loading) {
+        if (!loading) {
+            delay(140)
+            message = "Applying changes…"
+            val result = withContext(Dispatchers.IO) {
+                DisplayController.apply(brightness.toInt(), nightLight, temperature.toInt(), selectedRate)
+            }
+            message = if (result.first) "Live • Changes applied" else "Unable to apply display settings"
+        }
     }
     GlassCard {
         Text("SCREEN BRIGHTNESS", color = Cyan, fontWeight = FontWeight.Bold)
@@ -410,16 +420,6 @@ private fun DisplayControlCard() {
         }
         KeyValue("Color temperature", "${temperature.toInt()} K")
         Slider(value = temperature, onValueChange = { temperature = it }, valueRange = 1000f..10000f, enabled = nightLight)
-        Button(onClick = {
-            loading = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { DisplayController.apply(brightness.toInt(), nightLight, temperature.toInt(), selectedRate) }
-                message = if (result.first) "Display settings applied." else "Could not apply all settings: ${result.second}"
-                loading = false
-            }
-        }, enabled = !loading, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color(0xFF06110F))) {
-            Text(if (loading) "Please wait…" else "Apply display settings", fontWeight = FontWeight.Bold)
-        }
         Text(message, color = Muted, fontSize = 10.sp)
         Text("Refresh-rate and Night Light settings may be overridden by the device manufacturer or automatic display policies. RGB calibration and vendor color profiles are not exposed unless the device provides a supported interface.", color = Muted, fontSize = 10.sp)
     }
@@ -611,6 +611,12 @@ private fun CpuPolicyCard(
     val freqs = policy.frequencies
     val safeMaxIndex = maxIndex.coerceAtLeast(minIndex).coerceAtMost((freqs.size - 1).coerceAtLeast(0).toFloat())
     val safeMinIndex = minIndex.coerceAtMost(safeMaxIndex)
+    LaunchedEffect(safeMinIndex, safeMaxIndex, enabled, freqs) {
+        if (enabled && freqs.isNotEmpty()) {
+            delay(180)
+            onApply(freqs[safeMinIndex.toInt()], freqs[safeMaxIndex.toInt()])
+        }
+    }
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -649,12 +655,7 @@ private fun CpuPolicyCard(
                     }
                 }
             }
-            Button(
-                onClick = { onApply(freqs[safeMinIndex.toInt()], freqs[safeMaxIndex.toInt()]) },
-                enabled = enabled && freqs.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color(0xFF06110F))
-            ) { Text("Apply CPU limits", fontWeight = FontWeight.Bold) }
+            Text("Frequency limits update automatically.", color = Muted, fontSize = 10.sp)
         } else {
             Text("Frequency table unavailable; manual writes are disabled.", color = Orange, fontSize = 11.sp)
         }
@@ -674,6 +675,12 @@ private fun GpuCard(gpu: GpuInfo, displayName: String, enabled: Boolean, onApply
     val freqs = gpu.frequencies
     val safeMax = maxIndex.coerceAtLeast(minIndex).coerceAtMost((freqs.size - 1).coerceAtLeast(0).toFloat())
     val safeMin = minIndex.coerceAtMost(safeMax)
+    LaunchedEffect(safeMin, safeMax, enabled, freqs) {
+        if (enabled && freqs.isNotEmpty()) {
+            delay(180)
+            onApply(freqs[safeMin.toInt()], freqs[safeMax.toInt()])
+        }
+    }
     GlassCard {
         Text("GPU CONTROL", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Text(displayName, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -686,12 +693,7 @@ private fun GpuCard(gpu: GpuInfo, displayName: String, enabled: Boolean, onApply
         KeyValue("Maximum", formatMHz(if (freqs.isNotEmpty()) freqs[safeMax.toInt()] else gpu.maxFreq))
         if (freqs.isNotEmpty()) Slider(value = safeMax, onValueChange = { maxIndex = it.coerceAtLeast(minIndex) },
             valueRange = 0f..(freqs.size - 1).toFloat(), steps = (freqs.size - 2).coerceAtLeast(0), enabled = enabled)
-        Button(
-            onClick = { if (freqs.isNotEmpty()) onApply(freqs[safeMin.toInt()], freqs[safeMax.toInt()]) },
-            enabled = enabled && freqs.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color(0xFF06110F))
-        ) { Text("Apply GPU limits", fontWeight = FontWeight.Bold) }
+        Text("Frequency limits update automatically.", color = Muted, fontSize = 10.sp)
         Text("GPU frequencies are read from the driver's own available table.", color = Muted, fontSize = 10.sp)
     }
 }
