@@ -70,8 +70,10 @@ private fun KernelManagerXApp() {
         // 300 ms target polling while the app is foregrounded and root is available.
         // A refresh is skipped while a control write is in progress.
         while (rootGranted) {
-            delay(300L)
+            val started = System.nanoTime()
             if (!busy) snapshot = withContext(Dispatchers.IO) { KernelController.snapshot() }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+            delay((300L - elapsedMs).coerceAtLeast(0L))
         }
     }
 
@@ -132,32 +134,6 @@ private fun KernelManagerXApp() {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("ROOT POWERED KERNEL CONTROL", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                            Text("KM X", color = Cyan, fontSize = 32.sp, fontWeight = FontWeight.Black)
-                        }
-                        Surface(color = if (rootGranted) Color(0xFF15352F) else Color(0xFF3A2A19),
-                            shape = RoundedCornerShape(50)) {
-                            Text(if (rootGranted) "ROOT ACTIVE" else "ROOT REQUIRED",
-                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                color = if (rootGranted) Cyan else Orange, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                item {
-                    GlassCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Security, null, tint = if (rootGranted) Cyan else Orange)
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(if (rootGranted) "Root access granted" else "Root access required", fontWeight = FontWeight.Bold)
-                                Text(rootMessage, color = Muted, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
                 when (selectedTab) {
                     "Overview" -> {
                         item {
@@ -314,128 +290,69 @@ private fun KernelManagerXApp() {
 }
 
 @Composable
-private fun Overview(
-    snapshot: DeviceSnapshot,
-    root: Boolean,
-    enabled: Boolean,
-    onCpuCoreToggle: (CpuCore, Boolean) -> Unit
-) {
-    val memory = snapshot.memory
-    val ramFraction = if (memory.totalMb > 0) memory.usedMb.toFloat() / memory.totalMb else 0f
-    val zramFraction = if (memory.zramTotalMb > 0) memory.zramUsedMb.toFloat() / memory.zramTotalMb else 0f
-    val cpuCurrent = snapshot.cpuPolicies.maxOfOrNull { it.currentFreq } ?: 0L
-    val cpuLabel = if (cpuCurrent > 0) formatMHz(cpuCurrent) else "—"
-    val gpuLabel = snapshot.gpu?.let { formatMHz(it.currentFreq) } ?: "Not detected"
-    val gpuLoad = snapshot.gpu?.busy?.takeIf { it.isNotBlank() } ?: "—"
-
+private fun Overview(snapshot: DeviceSnapshot, root: Boolean, enabled: Boolean, onCpuCoreToggle: (CpuCore, Boolean) -> Unit) {
+    val m = snapshot.memory
+    val ram = if (m.totalMb > 0) m.usedMb.toFloat() / m.totalMb else 0f
+    val zram = if (m.zramTotalMb > 0) m.zramUsedMb.toFloat() / m.zramTotalMb else 0f
+    val little = snapshot.cpuPolicies.firstOrNull()
+    val big = snapshot.cpuPolicies.lastOrNull()
+    val gpu = snapshot.gpu
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlassCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("DEVICE OVERVIEW", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                    Text(android.os.Build.MODEL, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("${android.os.Build.MANUFACTURER} • ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"}",
-                        color = Muted, fontSize = 11.sp)
-                }
-                Surface(color = Color(0xFF15352F), shape = RoundedCornerShape(14.dp)) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Rounded.Speed, null, tint = Cyan)
-                        Text("LIVE", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            KeyValue("Android", android.os.Build.VERSION.RELEASE)
-            KeyValue("Kernel", snapshot.kernel.ifBlank { "—" })
-            KeyValue("CPU load avg", if (root) memory.loadAverage else "—")
-        }
-
-        Text("PERFORMANCE", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TelemetryTile("CPU CLOCK", cpuLabel, "${snapshot.cpuPolicies.size} policies", Icons.Rounded.Memory, Modifier.weight(1f))
-            TelemetryTile("GPU CLOCK", gpuLabel, "Load $gpuLoad", Icons.Rounded.Tune, Modifier.weight(1f))
-        }
-
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Memory, null, tint = Cyan)
                 Spacer(Modifier.width(8.dp))
                 Text("CPU", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             }
-            snapshot.cpuCores.chunked(4).forEach { group ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    group.forEach { core ->
-                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (snapshot.cpuCores.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    snapshot.cpuCores.forEach { core ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (core.isOnline) formatMHz(core.currentFreq) else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("CPU ${core.id}", color = Muted, fontSize = 9.sp)
-                            Text("${core.usagePercent.toInt()}%", color = Cyan, fontSize = 10.sp)
+                            Text("${core.id}", color = Muted, fontSize = 9.sp)
                         }
                     }
-                    repeat(4 - group.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            KeyValue("System load", if (root) memory.loadAverage else "—")
-            KeyValue("Little cluster max freq", snapshot.cpuPolicies.firstOrNull()?.let { formatMHz(it.maxFreq) } ?: "—")
-            KeyValue("Big cluster max freq", snapshot.cpuPolicies.lastOrNull()?.let { formatMHz(it.maxFreq) } ?: "—")
+            Spacer(Modifier.height(8.dp))
+            KeyValue("System load", if (root) m.loadAverage else "—")
+            KeyValue("Little cluster max freq", little?.let { formatMHz(it.maxFreq) } ?: "—")
+            KeyValue("Big cluster max freq", big?.let { formatMHz(it.maxFreq) } ?: "—")
             KeyValue("Governor", snapshot.cpuPolicies.map { it.governor }.distinct().joinToString(" / ").ifBlank { "—" })
         }
-
-        Text("MEMORY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Tune, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("GPU", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
+            if (gpu == null) Text("—", color = Muted)
+            else {
+                KeyValue("Usage", gpu.busy)
+                KeyValue("Current freq", formatMHz(gpu.currentFreq))
+                KeyValue("Max freq", formatMHz(gpu.maxFreq))
+            }
+            KeyValue("Vendor", snapshot.graphics.vendor)
+            KeyValue("Renderer", snapshot.graphics.renderer)
+            KeyValue("OpenGL version", snapshot.graphics.version)
+        }
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Storage, null, tint = Cyan)
-                Spacer(Modifier.width(9.dp))
-                Text("RAM usage", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text(if (root && memory.totalMb > 0) "${(ramFraction * 100).toInt()}%" else "—",
-                    color = Cyan, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text("MEMORY", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             }
-            Spacer(Modifier.height(9.dp))
-            LinearProgressIndicator(
-                progress = { if (root) ramFraction.coerceIn(0f, 1f) else 0f },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-                color = Cyan, trackColor = Color(0xFF263440)
-            )
+            Text("RAM", fontWeight = FontWeight.Bold)
+            KeyValue("Total", if (root) "${m.totalMb} MiB" else "—")
+            KeyValue("Free", if (root) "${m.availableMb} MiB (${((1f - ram) * 100).toInt()}%)" else "—")
+            KeyValue("Used", if (root) "${m.usedMb} MiB (${(ram * 100).toInt()}%)" else "—")
+            LinearProgressIndicator(progress = { if (root) ram.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Cyan, trackColor = Color(0xFF263440))
             Spacer(Modifier.height(8.dp))
-            KeyValue("Used", if (root && memory.totalMb > 0) "${memory.usedMb} MB" else "—")
-            KeyValue("Available", if (root && memory.totalMb > 0) "${memory.availableMb} MB" else "—")
-            KeyValue("Total", if (root && memory.totalMb > 0) "${memory.totalMb} MB" else "—")
-        }
-
-        GlassCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Compress, null, tint = Cyan)
-                Spacer(Modifier.width(9.dp))
-                Text("zRAM compression", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text(if (root && memory.zramTotalMb > 0) "${(zramFraction * 100).toInt()}%" else "Not detected",
-                    color = if (memory.zramTotalMb > 0) Cyan else Muted, fontSize = 11.sp)
-            }
-            if (root && memory.zramTotalMb > 0) {
-                Spacer(Modifier.height(9.dp))
-                LinearProgressIndicator(
-                    progress = { zramFraction.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp),
-                    color = Color(0xFF9C8CFF), trackColor = Color(0xFF263440)
-                )
-                Spacer(Modifier.height(8.dp))
-                KeyValue("Used in RAM", "${memory.zramUsedMb} MB")
-                KeyValue("Original data", "${memory.zramOriginalMb} MB")
-                KeyValue("Compressed data", "${memory.zramCompressedMb} MB")
-                KeyValue("Virtual size", "${memory.zramTotalMb} MB")
-                val saved = (memory.zramOriginalMb - memory.zramCompressedMb).coerceAtLeast(0)
-                KeyValue("Approx. compression saving", "$saved MB")
-            } else {
-                Text("No active zRAM device or statistics exposed by this kernel.", color = Muted, fontSize = 11.sp)
-            }
-        }
-
-        Text("THERMALS & POWER", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TelemetryTile("BATTERY", if (root) "${snapshot.batteryLevel}%" else "—",
-                if (root) snapshot.batteryTemp else "—", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
-            TelemetryTile("HOTTEST SENSOR", if (root) snapshot.thermals.firstOrNull()?.let { String.format(Locale.US, "%.1f°C", it.celsius) } ?: "—" else "—",
-                "${snapshot.thermals.size} sensors", Icons.Rounded.Thermostat, Modifier.weight(1f))
+            Text("zRAM", fontWeight = FontWeight.Bold)
+            KeyValue("Total", if (root) "${m.zramTotalMb} MiB" else "—")
+            KeyValue("Used", if (root) "${m.zramUsedMb} MiB (${(zram * 100).toInt()}%)" else "—")
+            KeyValue("Original / compressed", if (root) "${m.zramOriginalMb} / ${m.zramCompressedMb} MiB" else "—")
+            LinearProgressIndicator(progress = { if (root) zram.coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Color(0xFF9C8CFF), trackColor = Color(0xFF263440))
         }
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -443,7 +360,7 @@ private fun Overview(
                 Spacer(Modifier.width(8.dp))
                 Text("BATTERY", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             }
-            KeyValue("Charge level", if (root) "${snapshot.batteryLevel}%" else "—")
+            KeyValue("Capacity", if (root) "${snapshot.batteryLevel}%" else "—")
             KeyValue("Status", if (root) snapshot.batteryStatus else "—")
             KeyValue("Temperature", if (root) snapshot.batteryTemp else "—")
             KeyValue("Voltage", if (root) snapshot.batteryVoltage else "—")
@@ -451,20 +368,26 @@ private fun Overview(
         }
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Thermostat, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("THERMAL", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
+            snapshot.thermals.take(4).forEach { sensor ->
+                KeyValue(sensor.name, String.format(Locale.US, "%.1f°C", sensor.celsius))
+            }
+        }
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Settings, null, tint = Cyan)
                 Spacer(Modifier.width(8.dp))
                 Text("SYSTEM", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             }
-            KeyValue("Load average", if (root) memory.loadAverage else "—")
             KeyValue("Android", android.os.Build.VERSION.RELEASE)
             KeyValue("Kernel", snapshot.kernel.ifBlank { "—" })
             KeyValue("Architecture", android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "—")
         }
-        Text("Telemetry is discovered from available kernel interfaces. Unsupported readings are shown as unavailable, never simulated.",
-            color = Muted, fontSize = 10.sp)
     }
 }
-
 @Composable
 private fun TelemetryTile(
     title: String,
