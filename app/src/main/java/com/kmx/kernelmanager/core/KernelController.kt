@@ -71,6 +71,15 @@ data class DeviceSnapshot(
     val batteryVoltage: String = "—",
     val batteryCurrent: String = "—",
     val batteryStatus: String = "—",
+    val batteryHealth: String = "—",
+    val batteryTechnology: String = "—",
+    val batteryChargeCounter: String = "—",
+    val batteryCycleCount: String = "—",
+    val usbOnline: String = "—",
+    val usbType: String = "—",
+    val usbVoltage: String = "—",
+    val usbCurrent: String = "—",
+    val usbPower: String = "—",
     val errors: List<String> = emptyList()
 )
 
@@ -250,6 +259,23 @@ object KernelController {
             read("$it/type").equals("Battery", ignoreCase = true)
         } ?: powerSupplyPaths.firstOrNull { it.substringAfterLast('/').equals("battery", true) }
         fun battery(name: String) = batteryPath?.let { read("$it/$name") }.orEmpty()
+        val usbPath = powerSupplyPaths.firstOrNull { path ->
+            val type = read("$path/type")
+            type.equals("USB", true) || type.equals("USB_C", true) ||
+                path.substringAfterLast('/').contains("usb", true) ||
+                path.substringAfterLast('/').contains("charger", true)
+        }
+        fun usb(name: String) = usbPath?.let { read("$it/$name") }.orEmpty()
+        fun microUnits(value: String, divisor: Double, suffix: String): String =
+            value.toLongOrNull()?.let { String.format(Locale.US, "%.2f %s", it / divisor, suffix) } ?: "—"
+        val usbVoltageRaw = usb("voltage_now")
+        val usbCurrentRaw = usb("current_now")
+        val usbVoltage = microUnits(usbVoltageRaw, 1_000_000.0, "V")
+        val usbCurrent = microUnits(usbCurrentRaw, 1000.0, "mA")
+        val usbPower = if (usbVoltageRaw.toLongOrNull() != null && usbCurrentRaw.toLongOrNull() != null) {
+            val watts = usbVoltageRaw.toLong() / 1_000_000.0 * kotlin.math.abs(usbCurrentRaw.toLong()) / 1_000_000.0
+            String.format(Locale.US, "%.2f W", watts)
+        } else "—"
         return DeviceSnapshot(
             kernel = read("/proc/sys/kernel/osrelease"),
             cpuPolicies = policies,
@@ -271,7 +297,16 @@ object KernelController {
             batteryTemp = battery("temp").toLongOrNull()?.let { String.format(Locale.US, "%.1f°C", it / 10.0) } ?: "—",
             batteryVoltage = battery("voltage_now").toLongOrNull()?.let { String.format(Locale.US, "%.2f V", it / 1_000_000.0) } ?: "—",
             batteryCurrent = battery("current_now").toLongOrNull()?.let { String.format(Locale.US, "%.0f mA", it / 1000.0) } ?: "—",
-            batteryStatus = battery("status").ifBlank { "—" }
+            batteryStatus = battery("status").ifBlank { "—" },
+            batteryHealth = battery("health").ifBlank { "—" },
+            batteryTechnology = battery("technology").ifBlank { "—" },
+            batteryChargeCounter = battery("charge_counter").toLongOrNull()?.let { String.format(Locale.US, "%.0f mAh", it / 1000.0) } ?: "—",
+            batteryCycleCount = battery("cycle_count").ifBlank { "—" },
+            usbOnline = usb("online").ifBlank { "—" },
+            usbType = usb("type").ifBlank { "—" },
+            usbVoltage = usbVoltage,
+            usbCurrent = usbCurrent,
+            usbPower = usbPower
         )
     }
 
