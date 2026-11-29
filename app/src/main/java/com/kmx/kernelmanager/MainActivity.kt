@@ -47,7 +47,7 @@ private fun KernelManagerXApp() {
     var rootGranted by remember { mutableStateOf(false) }
     var rootMessage by remember { mutableStateOf("Checking root access…") }
     var snapshot by remember { mutableStateOf(DeviceSnapshot()) }
-    var selectedTab by remember { mutableStateOf("Live") }
+    var selectedTab by remember { mutableStateOf("Overview") }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
     var noticeGood by remember { mutableStateOf(true) }
@@ -105,7 +105,7 @@ private fun KernelManagerXApp() {
             },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF0D131B)) {
-                    listOf("Live", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery").forEach { tab ->
+                    listOf("Overview", "Live", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery").forEach { tab ->
                         val icon = when (tab) {
                             "CPU" -> Icons.Rounded.Memory
                             "GPU" -> Icons.Rounded.Tune
@@ -113,6 +113,7 @@ private fun KernelManagerXApp() {
                             "zRAM" -> Icons.Rounded.Compress
                             "Thermal" -> Icons.Rounded.Thermostat
                             "Battery" -> Icons.Rounded.BatteryChargingFull
+                            "Overview" -> Icons.Rounded.Dashboard
                             "Live" -> Icons.Rounded.MonitorHeart
                             else -> Icons.Rounded.Dashboard
                         }
@@ -163,6 +164,20 @@ private fun KernelManagerXApp() {
                     }
                 }
                 when (selectedTab) {
+                    "Overview" -> {
+                        item {
+                            Overview(snapshot, rootGranted, enabled = !busy, onCpuCoreToggle = { core, online ->
+                                scope.launch {
+                                    busy = true
+                                    val result = withContext(Dispatchers.IO) { KernelController.setCpuCoreOnline(core, online) }
+                                    noticeGood = result.first
+                                    notice = result.second
+                                    refresh()
+                                    snackbar.showSnackbar(notice)
+                                }
+                            })
+                        }
+                    }
                     "Live" -> {
                         item { LiveMonitor(snapshot, rootGranted) }
                         item {
