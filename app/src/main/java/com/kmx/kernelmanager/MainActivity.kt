@@ -103,7 +103,7 @@ private fun KernelManagerXApp() {
             },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF0D131B)) {
-                    listOf("Overview", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery").forEach { tab ->
+                    listOf("Overview", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery", "Display").forEach { tab ->
                         val icon = when (tab) {
                             "CPU" -> Icons.Rounded.Memory
                             "GPU" -> Icons.Rounded.Tune
@@ -111,6 +111,7 @@ private fun KernelManagerXApp() {
                             "zRAM" -> Icons.Rounded.Compress
                             "Thermal" -> Icons.Rounded.Thermostat
                             "Battery" -> Icons.Rounded.BatteryChargingFull
+                            "Display" -> Icons.Rounded.DisplaySettings
                             "Overview" -> Icons.Rounded.Dashboard
                             else -> Icons.Rounded.Dashboard
                         }
@@ -264,6 +265,10 @@ private fun KernelManagerXApp() {
                             }
                         }
                     }
+                    "Display" -> {
+                        if (!rootGranted) item { EmptyRootCard() }
+                        else item { DisplayControlCard() }
+                    }
                     "Battery" -> {
                         if (!rootGranted) item { EmptyRootCard() }
                         else {
@@ -294,11 +299,128 @@ private fun KernelManagerXApp() {
                         }
                     }
                 }
+                item { TabDescriptionCard(selectedTab) }
             }
         }
     }
 }
 
+@Composable
+private fun TabDescriptionCard(tab: String) {
+    val description = when (tab) {
+        "Overview" -> "A live summary of CPU, GPU, memory, battery and thermal activity. Values depend on the telemetry exposed by your device kernel."
+        "CPU" -> "Monitor per-core frequency and utilization, manage supported CPU online states, and tune CPU frequency policies and governors. Unsupported controls are hidden."
+        "GPU" -> "Inspect GPU load, clock speed and driver information. Frequency limits are available only when the GPU driver exposes a writable devfreq interface."
+        "RAM" -> "Track physical memory usage and available memory. Android reclaims cached memory automatically, so free memory is not the same as unused performance."
+        "zRAM" -> "View compressed swap usage and compression statistics. These values are read-only; changing zRAM configuration requires device-specific kernel support."
+        "Thermal" -> "Review valid temperature sensors reported by the kernel. Sensor labels and availability vary by device, and this page does not disable thermal protection."
+        "Battery" -> "Monitor battery health, temperature, voltage, current and charging input. USB readings appear only when the charging driver exports those measurements."
+        "Display" -> "Adjust screen brightness, refresh rate and Night Light color temperature. Some options depend on Android version, display modes and vendor implementation."
+        else -> "Device telemetry and controls are discovered dynamically from the running system."
+    }
+    GlassCard {
+        Text("ABOUT THIS TAB", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+        Spacer(Modifier.height(5.dp))
+        Text(description, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+    }
+}
+
+private object DisplayController {
+    private fun command(value: String): Pair<Boolean, String> {
+        val result = Shell.cmd(value).exec()
+        return result.isSuccess to result.out.joinToString("\n")
+    }
+    fun read(value: String): String = command(value).second.trim().lineSequence().lastOrNull().orEmpty()
+    fun supportedRefreshRates(): List<Int> {
+        val output = command("dumpsys display 2>/dev/null").second
+        return Regex("fps=([0-9]+(?:\\.[0-9]+)?)").findAll(output)
+            .mapNotNull { it.groupValues[1].toDoubleOrNull()?.toInt() }
+            .filter { it in 30..240 }.distinct().sorted()
+    }
+    fun apply(brightness: Int, nightLight: Boolean, temperature: Int, refreshRate: Int?): Pair<Boolean, String> {
+        val commands = mutableListOf(
+            "settings put system screen_brightness_mode 0",
+            "settings put system screen_brightness ${brightness.coerceIn(1, 255)}",
+            "settings put secure night_display_color_temperature ${temperature.coerceIn(1000, 10000)}",
+            "settings put secure night_display_activated ${if (nightLight) 1 else 0}"
+        )
+        if (refreshRate != null) {
+            commands += "settings put system peak_refresh_rate $refreshRate"
+            commands += "settings put system min_refresh_rate $refreshRate"
+        }
+        return command(commands.joinToString(" && "))
+    }
+}
+
+@Composable
+private fun DisplayControlCard() {
+    var brightness by remember { mutableFloatStateOf(128f) }
+    var temperature by remember { mutableFloatStateOf(5000f) }
+    var nightLight by remember { mutableStateOf(false) }
+    var rates by remember { mutableStateOf(emptyList<Int>()) }
+    var selectedRate by remember { mutableStateOf<Int?>(null) }
+    var message by remember { mutableStateOf("Loading display settings…") }
+    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val b = DisplayController.read("settings get system screen_brightness").toFloatOrNull()
+            val t = DisplayController.read("settings get secure night_display_color_temperature").toFloatOrNull()
+            val n = DisplayController.read("settings get secure night_display_activated")
+            val r = DisplayController.supportedRefreshRates()
+            Triple(b, t, Pair(n, r))
+        }.let { values ->
+            brightness = (values.first ?: 128f).coerceIn(1f, 255f)
+            temperature = (values.second ?: 5000f).coerceIn(1000f, 10000f)
+            nightLight = values.third.first == "1"
+            rates = values.third.second
+            selectedRate = rates.maxOrNull()
+            message = "Settings loaded. Apply to save changes."
+        }
+        loading = false
+    }
+    GlassCard {
+        Text("SCREEN BRIGHTNESS", color = Cyan, fontWeight = FontWeight.Bold)
+        KeyValue("Brightness", "${brightness.toInt()} / 255")
+        Slider(value = brightness, onValueChange = { brightness = it }, valueRange = 1f..255f, enabled = !loading)
+        HorizontalDivider(color = Color(0xFF293440))
+        Spacer(Modifier.height(10.dp))
+        Text("REFRESH RATE", color = Cyan, fontWeight = FontWeight.Bold)
+        if (rates.isEmpty()) {
+            Text("Supported display modes could not be detected. Refresh-rate control is unavailable on this device.", color = Muted, fontSize = 11.sp)
+        } else {
+            Text("Select a detected mode", color = Muted, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                rates.forEach { rate ->
+                    FilterChip(selected = selectedRate == rate, onClick = { selectedRate = rate }, label = { Text("${rate} Hz") })
+                }
+            }
+        }
+        HorizontalDivider(color = Color(0xFF293440))
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("NIGHT LIGHT", color = Cyan, fontWeight = FontWeight.Bold)
+                Text("Warmer screen tones reduce blue light at night.", color = Muted, fontSize = 10.sp)
+            }
+            Switch(checked = nightLight, onCheckedChange = { nightLight = it })
+        }
+        KeyValue("Color temperature", "${temperature.toInt()} K")
+        Slider(value = temperature, onValueChange = { temperature = it }, valueRange = 1000f..10000f, enabled = nightLight)
+        Button(onClick = {
+            loading = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { DisplayController.apply(brightness.toInt(), nightLight, temperature.toInt(), selectedRate) }
+                message = if (result.first) "Display settings applied." else "Could not apply all settings: ${result.second}"
+                loading = false
+            }
+        }, enabled = !loading, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color(0xFF06110F))) {
+            Text(if (loading) "Please wait…" else "Apply display settings", fontWeight = FontWeight.Bold)
+        }
+        Text(message, color = Muted, fontSize = 10.sp)
+        Text("Refresh-rate and Night Light settings may be overridden by the device manufacturer or automatic display policies.", color = Muted, fontSize = 10.sp)
+    }
+}
 @Composable
 private fun Overview(snapshot: DeviceSnapshot, root: Boolean, enabled: Boolean, onCpuCoreToggle: (CpuCore, Boolean) -> Unit) {
     val m = snapshot.memory
