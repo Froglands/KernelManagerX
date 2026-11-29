@@ -154,7 +154,7 @@ private fun KernelManagerXApp() {
                         else item {
                             GlassCard {
                                 Text("LIVE CPU MONITOR", color = Cyan, fontWeight = FontWeight.Bold)
-                                Text("Updates every 0.9 seconds", color = Muted, fontSize = 10.sp)
+                                
                                 snapshot.cpuCores.forEach { core ->
                                     KeyValue("CPU ${core.id} • ${core.clusterLabel}",
                                         if (core.isOnline) "${core.usagePercent.toInt()}% • ${formatMHz(core.currentFreq)}" else "Offline")
@@ -305,11 +305,12 @@ private fun Overview(snapshot: DeviceSnapshot, root: Boolean, enabled: Boolean, 
                 Text("CPU", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             }
             if (snapshot.cpuCores.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     snapshot.cpuCores.forEach { core ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (core.isOnline) formatMHz(core.currentFreq) else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("${core.id}", color = Muted, fontSize = 9.sp)
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (core.isOnline) formatMHz(core.currentFreq) else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("CPU${core.id}", color = Muted, fontSize = 9.sp)
+                            Text("${core.usagePercent.toInt()}%", color = Cyan, fontSize = 9.sp)
                         }
                     }
                 }
@@ -454,8 +455,6 @@ private fun CpuCoreControlCard(
                 }
             }
         }
-        Text("CPU0 is protected. The app also prevents disabling the last online core.",
-            color = Muted, fontSize = 10.sp)
     }
 }
 
