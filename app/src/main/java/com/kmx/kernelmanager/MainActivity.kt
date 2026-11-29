@@ -266,16 +266,30 @@ private fun KernelManagerXApp() {
                     }
                     "Battery" -> {
                         if (!rootGranted) item { EmptyRootCard() }
-                        else item {
-                            GlassCard {
-                                Text("BATTERY STATUS", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-                                Text("${snapshot.batteryLevel}%", fontSize = 38.sp, color = Cyan, fontWeight = FontWeight.Bold)
-                                Text(snapshot.batteryStatus, color = Muted)
-                                HorizontalDivider(color = Color(0xFF293440))
-                                KeyValue("Temperature", snapshot.batteryTemp)
-                                KeyValue("Voltage", snapshot.batteryVoltage)
-                                KeyValue("Current", snapshot.batteryCurrent)
-                                Text("Monitoring only. Charging controls are not enabled in this build.", color = Orange, fontSize = 11.sp)
+                        else {
+                            item {
+                                GlassCard {
+                                    Text("BATTERY", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                                    Text("${snapshot.batteryLevel}%", fontSize = 38.sp, color = Cyan, fontWeight = FontWeight.Bold)
+                                    KeyValue("Status", snapshot.batteryStatus)
+                                    KeyValue("Health", snapshot.batteryHealth)
+                                    KeyValue("Temperature", snapshot.batteryTemp)
+                                    KeyValue("Voltage", snapshot.batteryVoltage)
+                                    KeyValue("Current", snapshot.batteryCurrent)
+                                    KeyValue("Charge counter", snapshot.batteryChargeCounter)
+                                    KeyValue("Cycle count", snapshot.batteryCycleCount)
+                                    KeyValue("Technology", snapshot.batteryTechnology)
+                                }
+                            }
+                            item {
+                                GlassCard {
+                                    Text("USB POWER", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                                    KeyValue("Connection", if (snapshot.usbOnline == "1") "Connected" else if (snapshot.usbOnline == "0") "Disconnected" else snapshot.usbOnline)
+                                    KeyValue("Type", snapshot.usbType)
+                                    KeyValue("USB voltage", snapshot.usbVoltage)
+                                    KeyValue("USB current", snapshot.usbCurrent)
+                                    KeyValue("Input power", snapshot.usbPower)
+                                }
                             }
                         }
                     }
