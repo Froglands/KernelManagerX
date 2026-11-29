@@ -18,6 +18,12 @@ data class CpuPolicy(
     val waltHispeedLoad: String
 )
 
+data class GraphicsInfo(
+    val vendor: String = "—",
+    val renderer: String = "—",
+    val version: String = "—"
+)
+
 data class GpuInfo(
     val path: String,
     val name: String,
@@ -57,6 +63,7 @@ data class DeviceSnapshot(
     val cpuPolicies: List<CpuPolicy> = emptyList(),
     val cpuCores: List<CpuCore> = emptyList(),
     val gpu: GpuInfo? = null,
+    val graphics: GraphicsInfo = GraphicsInfo(),
     val thermals: List<ThermalReading> = emptyList(),
     val memory: MemoryInfo = MemoryInfo(),
     val batteryLevel: String = "—",
@@ -71,6 +78,7 @@ object KernelController {
     private const val DEVFREQ_ROOT = "/sys/class/devfreq"
     private const val KGSL_PATH = "/sys/class/kgsl/kgsl-3d0"
     private val previousCpuTicks = mutableMapOf<String, Pair<Long, Long>>()
+    @Volatile private var cachedGraphicsInfo: GraphicsInfo? = null
 
     fun execute(command: String): Pair<Boolean, String> {
         return try {
@@ -182,6 +190,20 @@ object KernelController {
             )
         }
 
+        // Graphics strings are static for the running system; query once instead of on every refresh.
+        val graphicsInfo = cachedGraphicsInfo ?: run {
+            val line = execute("dumpsys SurfaceFlinger 2>/dev/null | grep -iE 'GLES:|GL_VENDOR|GL_RENDERER|GL_VERSION|OpenGL ES' | head -n 3").second
+                .lineSequence().firstOrNull { it.contains("GLES:", true) || it.contains("OpenGL ES", true) }.orEmpty()
+            val values = line.substringAfter(':', line).split(',').map(String::trim)
+            val parsed = GraphicsInfo(
+                vendor = values.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "—",
+                renderer = values.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "—",
+                version = values.drop(2).joinToString(", ").ifBlank { "—" }
+            )
+            cachedGraphicsInfo = parsed
+            parsed
+        }
+
         val thermals = mutableListOf<ThermalReading>()
         val thermalList = execute("ls -d /sys/class/thermal/thermal_zone* 2>/dev/null").second
         thermalList.lineSequence().filter { it.startsWith("/sys/class/thermal/thermal_zone") }.forEach { zone ->
@@ -242,6 +264,7 @@ object KernelController {
                 )
             },
             gpu = gpu,
+            graphics = graphicsInfo,
             thermals = thermals.sortedByDescending { it.celsius },
             memory = memoryInfo,
             batteryLevel = battery("capacity").ifBlank { "—" },
