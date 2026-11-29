@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
 private fun KernelManagerXApp() {
     var rootGranted by remember { mutableStateOf(false) }
     var rootMessage by remember { mutableStateOf("Checking root access…") }
-    var snapshot by remember { mutableStateOf(DeviceSnapshot()) }
+    var snapshot by remember { mutableStateOf(KernelController.cachedSnapshot() ?: DeviceSnapshot()) }
     var selectedTab by remember { mutableStateOf("Overview") }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
@@ -73,7 +73,7 @@ private fun KernelManagerXApp() {
             val started = System.nanoTime()
             if (!busy) snapshot = withContext(Dispatchers.IO) { KernelController.snapshot() }
             val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-            delay((300L - elapsedMs).coerceAtLeast(0L))
+            delay((500L - elapsedMs).coerceAtLeast(0L))
         }
     }
 
@@ -293,6 +293,8 @@ private fun KernelManagerXApp() {
                                     KeyValue("Type", snapshot.usbType)
                                     KeyValue("USB voltage", snapshot.usbVoltage)
                                     KeyValue("USB current", snapshot.usbCurrent)
+                                    KeyValue("Current source", snapshot.usbCurrentSource)
+                                    KeyValue("USB current limit", snapshot.usbCurrentLimit)
                                     KeyValue("Input power", snapshot.usbPower)
                                 }
                             }
