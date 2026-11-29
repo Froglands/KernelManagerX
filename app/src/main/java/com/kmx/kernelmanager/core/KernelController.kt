@@ -35,7 +35,10 @@ data class ThermalReading(val name: String, val celsius: Double)
 data class CpuCore(
     val id: Int,
     val isOnline: Boolean,
-    val canToggle: Boolean
+    val canToggle: Boolean,
+    val usagePercent: Float = 0f,
+    val currentFreq: Long = 0L,
+    val clusterLabel: String = "CPU"
 )
 
 data class MemoryInfo(
@@ -67,6 +70,7 @@ data class DeviceSnapshot(
 object KernelController {
     private const val DEVFREQ_ROOT = "/sys/class/devfreq"
     private const val KGSL_PATH = "/sys/class/kgsl/kgsl-3d0"
+    private val previousCpuTicks = mutableMapOf<String, Pair<Long, Long>>()
 
     fun execute(command: String): Pair<Boolean, String> {
         return try {
@@ -101,6 +105,30 @@ object KernelController {
             }
             .sortedBy { it.id }
             .toList()
+
+        val cpuTickLines = read("/proc/stat").lineSequence()
+            .filter { it.startsWith("cpu") && it.length > 3 && it[3].isDigit() }
+            .toList()
+        val cpuUsage = mutableMapOf<Int, Float>()
+        synchronized(previousCpuTicks) {
+            cpuTickLines.forEach { line ->
+                val parts = line.trim().split(Regex("\\s+"))
+                val id = parts[0].removePrefix("cpu").toIntOrNull() ?: return@forEach
+                val ticks = parts.drop(1).mapNotNull(String::toLongOrNull)
+                if (ticks.size >= 4) {
+                    val idle = ticks[3] + (ticks.getOrNull(4) ?: 0L)
+                    val total = ticks.sum()
+                    val previous = previousCpuTicks[parts[0]]
+                    if (previous != null) {
+                        val totalDelta = total - previous.first
+                        val idleDelta = idle - previous.second
+                        if (totalDelta > 0) cpuUsage[id] =
+                            (((totalDelta - idleDelta).toFloat() / totalDelta) * 100f).coerceIn(0f, 100f)
+                    }
+                    previousCpuTicks[parts[0]] = total to idle
+                }
+            }
+        }
 
         val policies = mutableListOf<CpuPolicy>()
         val policyPaths = execute("ls -d /sys/devices/system/cpu/cpufreq/policy* 2>/dev/null").second
@@ -203,7 +231,16 @@ object KernelController {
         return DeviceSnapshot(
             kernel = read("/proc/sys/kernel/osrelease"),
             cpuPolicies = policies,
-            cpuCores = cpuCores,
+            cpuCores = cpuCores.map { core ->
+                val policy = policies.firstOrNull { policy ->
+                    core.id in policy.relatedCpus.split(Regex("\\s+")).mapNotNull(String::toIntOrNull)
+                }
+                core.copy(
+                    usagePercent = cpuUsage[core.id] ?: 0f,
+                    currentFreq = readLong("/sys/devices/system/cpu/cpu${core.id}/cpufreq/scaling_cur_freq") ?: policy?.currentFreq ?: 0L,
+                    clusterLabel = policy?.label ?: "CPU"
+                )
+            },
             gpu = gpu,
             thermals = thermals.sortedByDescending { it.celsius },
             memory = memoryInfo,
