@@ -229,7 +229,7 @@ private fun KernelManagerXApp() {
                     }
                 }
                 item {
-                    Text("KM X v0.2.0 • Hardware-aware controller", color = Color(0xFF667482),
+                    Text("KM X v0.3.0 • Hardware-aware controller", color = Color(0xFF667482),
                         fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
                 }
             }
@@ -239,27 +239,121 @@ private fun KernelManagerXApp() {
 
 @Composable
 private fun Overview(snapshot: DeviceSnapshot, root: Boolean) {
+    val memory = snapshot.memory
+    val ramFraction = if (memory.totalMb > 0) memory.usedMb.toFloat() / memory.totalMb else 0f
+    val zramFraction = if (memory.zramTotalMb > 0) memory.zramUsedMb.toFloat() / memory.zramTotalMb else 0f
+    val cpuCurrent = snapshot.cpuPolicies.maxOfOrNull { it.currentFreq } ?: 0L
+    val cpuLabel = if (cpuCurrent > 0) formatMHz(cpuCurrent) else "—"
+    val gpuLabel = snapshot.gpu?.let { formatMHz(it.currentFreq) } ?: "Not detected"
+    val gpuLoad = snapshot.gpu?.busy?.takeIf { it.isNotBlank() } ?: "—"
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassCard {
-            Text("DEVICE PROFILE", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-            Text(android.os.Build.MODEL, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("${android.os.Build.MANUFACTURER} • ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"}",
-                color = Muted, fontSize = 11.sp)
-            Spacer(Modifier.height(8.dp))
-            KeyValue("Kernel", snapshot.kernel.ifBlank { "—" })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("DEVICE OVERVIEW", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                    Text(android.os.Build.MODEL, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("${android.os.Build.MANUFACTURER} • ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"}",
+                        color = Muted, fontSize = 11.sp)
+                }
+                Surface(color = Color(0xFF15352F), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.Speed, null, tint = Cyan)
+                        Text("LIVE", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             KeyValue("Android", android.os.Build.VERSION.RELEASE)
+            KeyValue("Kernel", snapshot.kernel.ifBlank { "—" })
+            KeyValue("CPU load avg", if (root) memory.loadAverage else "—")
         }
+
+        Text("PERFORMANCE", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TelemetryTile("CPU CLOCK", cpuLabel, "${snapshot.cpuPolicies.size} policies", Icons.Rounded.Memory, Modifier.weight(1f))
+            TelemetryTile("GPU CLOCK", gpuLabel, "Load $gpuLoad", Icons.Rounded.Tune, Modifier.weight(1f))
+        }
+
+        Text("MEMORY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
         GlassCard {
-            Text("LIVE TELEMETRY", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("BATTERY", if (root) "${snapshot.batteryLevel}%" else "—", Modifier.weight(1f))
-                MetricCard("BATTERY TEMP", if (root) snapshot.batteryTemp else "—", Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Storage, null, tint = Cyan)
+                Spacer(Modifier.width(9.dp))
+                Text("RAM usage", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text(if (root && memory.totalMb > 0) "${(ramFraction * 100).toInt()}%" else "—",
+                    color = Cyan, fontWeight = FontWeight.Bold)
             }
-            if (root) {
-                Spacer(Modifier.height(10.dp))
-                KeyValue("GPU clock", snapshot.gpu?.let { formatMHz(it.currentFreq) } ?: "—")
-                KeyValue("GPU load", snapshot.gpu?.busy ?: "—")
+            Spacer(Modifier.height(9.dp))
+            LinearProgressIndicator(
+                progress = { if (root) ramFraction.coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth().height(8.dp),
+                color = Cyan, trackColor = Color(0xFF263440)
+            )
+            Spacer(Modifier.height(8.dp))
+            KeyValue("Used", if (root && memory.totalMb > 0) "${memory.usedMb} MB" else "—")
+            KeyValue("Available", if (root && memory.totalMb > 0) "${memory.availableMb} MB" else "—")
+            KeyValue("Total", if (root && memory.totalMb > 0) "${memory.totalMb} MB" else "—")
+        }
+
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Compress, null, tint = Cyan)
+                Spacer(Modifier.width(9.dp))
+                Text("zRAM compression", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text(if (root && memory.zramTotalMb > 0) "${(zramFraction * 100).toInt()}%" else "Not detected",
+                    color = if (memory.zramTotalMb > 0) Cyan else Muted, fontSize = 11.sp)
             }
+            if (root && memory.zramTotalMb > 0) {
+                Spacer(Modifier.height(9.dp))
+                LinearProgressIndicator(
+                    progress = { zramFraction.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp),
+                    color = Color(0xFF9C8CFF), trackColor = Color(0xFF263440)
+                )
+                Spacer(Modifier.height(8.dp))
+                KeyValue("Used in RAM", "${memory.zramUsedMb} MB")
+                KeyValue("Original data", "${memory.zramOriginalMb} MB")
+                KeyValue("Compressed data", "${memory.zramCompressedMb} MB")
+                KeyValue("Virtual size", "${memory.zramTotalMb} MB")
+                val saved = (memory.zramOriginalMb - memory.zramCompressedMb).coerceAtLeast(0)
+                KeyValue("Approx. compression saving", "$saved MB")
+            } else {
+                Text("No active zRAM device or statistics exposed by this kernel.", color = Muted, fontSize = 11.sp)
+            }
+        }
+
+        Text("THERMALS & POWER", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TelemetryTile("BATTERY", if (root) "${snapshot.batteryLevel}%" else "—",
+                if (root) snapshot.batteryTemp else "—", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
+            TelemetryTile("HOTTEST SENSOR", if (root) snapshot.thermals.firstOrNull()?.let { String.format(Locale.US, "%.1f°C", it.celsius) } ?: "—" else "—",
+                "${snapshot.thermals.size} sensors", Icons.Rounded.Thermostat, Modifier.weight(1f))
+        }
+        Text("Telemetry is discovered from available kernel interfaces. Unsupported readings are shown as unavailable, never simulated.",
+            color = Muted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun TelemetryTile(
+    title: String,
+    value: String,
+    detail: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier
+) {
+    Surface(modifier, color = Color(0xFF111B25), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = Cyan, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(title, color = Muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+            }
+            Text(value, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(detail, color = Muted, fontSize = 10.sp, maxLines = 1)
         }
     }
 }
