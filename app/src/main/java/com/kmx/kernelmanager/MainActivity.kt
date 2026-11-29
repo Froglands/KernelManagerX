@@ -337,7 +337,7 @@ private object DisplayController {
         val output = command("dumpsys display 2>/dev/null").second
         return Regex("fps=([0-9]+(?:\\.[0-9]+)?)").findAll(output)
             .mapNotNull { it.groupValues[1].toDoubleOrNull()?.toInt() }
-            .filter { it in 30..240 }.distinct().sorted()
+            .filter { it in 30..240 }.distinct().sorted().toList()
     }
     fun apply(brightness: Int, nightLight: Boolean, temperature: Int, refreshRate: Int?): Pair<Boolean, String> {
         val commands = mutableListOf(
