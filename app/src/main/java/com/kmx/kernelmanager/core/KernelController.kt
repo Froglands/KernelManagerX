@@ -264,27 +264,27 @@ object KernelController {
             loadAverage = loadAverage
         )
 
-        val powerSupplyPaths = execute("ls -d /sys/class/power_supply/* 2>/dev/null").second
-            .lineSequence().map(String::trim)
-            .filter { it.startsWith("/sys/class/power_supply/") }
-            .toList()
-        val batteryPath = powerSupplyPaths.firstOrNull {
-            read("$it/type").equals("Battery", ignoreCase = true)
-        } ?: powerSupplyPaths.firstOrNull { it.substringAfterLast('/').equals("battery", true) }
+        val powerSupplyPaths = powerSupplyPaths()
+        val batteryPath = powerSupplyPaths.firstOrNull { read("$it/type").equals("Battery", ignoreCase = true) }
+            ?: powerSupplyPaths.firstOrNull { it.substringAfterLast('/').equals("battery", true) }
         fun battery(name: String) = batteryPath?.let { read("$it/$name") }.orEmpty()
-        val usbPath = powerSupplyPaths.firstOrNull { path ->
-            val type = read("$path/type")
-            type.equals("USB", true) || type.equals("USB_C", true) ||
-                path.substringAfterLast('/').contains("usb", true) ||
-                path.substringAfterLast('/').contains("charger", true)
-        }
+        // current_max is only a negotiated ceiling; never display it as live current.
+        val usbPath = powerSupplyPaths.map { path ->
+            val type = read("$path/type").uppercase(Locale.ROOT)
+            val name = path.substringAfterLast('/').lowercase(Locale.ROOT)
+            val score = when { type == "USB" || type == "USB_C" -> 100; name.contains("usb") && name.contains("pd") -> 95; name.contains("usb") -> 90; name.contains("charger") -> 40; else -> 0 }
+            path to score
+        }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
         fun usb(name: String) = usbPath?.let { read("$it/$name") }.orEmpty()
-        fun microUnits(value: String, divisor: Double, suffix: String): String =
-            value.toLongOrNull()?.let { String.format(Locale.US, "%.2f %s", it / divisor, suffix) } ?: "—"
-        val usbVoltageRaw = usb("voltage_now")
-        val usbCurrentRaw = usb("current_now")
+        fun microUnits(value: String, divisor: Double, suffix: String): String = value.toLongOrNull()?.let { String.format(Locale.US, "%.2f %s", it / divisor, suffix) } ?: "—"
+        val usbVoltageRaw = usb("voltage_now").ifBlank { usb("input_voltage_now") }
+        val inputCurrentRaw = usb("input_current_now")
+        val measuredCurrentRaw = usb("current_now")
+        val usbCurrentSource = when { inputCurrentRaw.toLongOrNull() != null -> "input_current_now"; measuredCurrentRaw.toLongOrNull() != null -> "current_now"; else -> "" }
+        val usbCurrentRaw = if (usbCurrentSource == "input_current_now") inputCurrentRaw else measuredCurrentRaw
         val usbVoltage = microUnits(usbVoltageRaw, 1_000_000.0, "V")
         val usbCurrent = microUnits(usbCurrentRaw, 1000.0, "mA")
+        val usbCurrentLimit = microUnits(usb("current_max"), 1000.0, "mA")
         val usbPower = if (usbVoltageRaw.toLongOrNull() != null && usbCurrentRaw.toLongOrNull() != null) {
             val watts = usbVoltageRaw.toLong() / 1_000_000.0 * kotlin.math.abs(usbCurrentRaw.toLong()) / 1_000_000.0
             String.format(Locale.US, "%.2f W", watts)
@@ -319,8 +319,10 @@ object KernelController {
             usbType = usb("type").ifBlank { "—" },
             usbVoltage = usbVoltage,
             usbCurrent = usbCurrent,
+            usbCurrentLimit = usbCurrentLimit,
+            usbCurrentSource = usbCurrentSource.ifBlank { "Live USB current not exposed by driver" },
             usbPower = usbPower
-        )
+        ).also { lastSnapshot = it }
     }
 
 
