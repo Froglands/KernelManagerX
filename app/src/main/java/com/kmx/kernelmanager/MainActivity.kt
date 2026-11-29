@@ -244,6 +244,39 @@ private fun KernelManagerXApp() {
                             })
                         }
                     }
+                    "RAM" -> {
+                        if (!rootGranted) item { EmptyRootCard() }
+                        else item {
+                            val m = snapshot.memory
+                            val pct = if (m.totalMb > 0) m.usedMb.toFloat() / m.totalMb else 0f
+                            GlassCard {
+                                Text("LIVE RAM MONITOR", color = Cyan, fontWeight = FontWeight.Bold)
+                                Text("${(pct * 100).toInt()}%", fontSize = 34.sp, color = Cyan, fontWeight = FontWeight.Bold)
+                                LinearProgressIndicator(progress = { pct.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(9.dp), color = Cyan)
+                                KeyValue("Used", "${m.usedMb} MB")
+                                KeyValue("Available", "${m.availableMb} MB")
+                                KeyValue("Total", "${m.totalMb} MB")
+                                Text("Live refresh: 1.1 seconds", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                    "zRAM" -> {
+                        if (!rootGranted) item { EmptyRootCard() }
+                        else item {
+                            val m = snapshot.memory
+                            val pct = if (m.zramTotalMb > 0) m.zramUsedMb.toFloat() / m.zramTotalMb else 0f
+                            GlassCard {
+                                Text("LIVE zRAM MONITOR", color = Cyan, fontWeight = FontWeight.Bold)
+                                Text("${(pct * 100).toInt()}%", fontSize = 34.sp, color = Color(0xFF9C8CFF), fontWeight = FontWeight.Bold)
+                                LinearProgressIndicator(progress = { pct.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(9.dp), color = Color(0xFF9C8CFF))
+                                KeyValue("Used", "${m.zramUsedMb} MB")
+                                KeyValue("Virtual size", "${m.zramTotalMb} MB")
+                                KeyValue("Original", "${m.zramOriginalMb} MB")
+                                KeyValue("Compressed", "${m.zramCompressedMb} MB")
+                                Text("Live refresh: 1.1 seconds", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
                     "Thermal" -> {
                         if (!rootGranted) item { EmptyRootCard() }
                         else {
