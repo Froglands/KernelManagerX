@@ -203,7 +203,7 @@ private fun KernelManagerXApp() {
                         if (!rootGranted) item { EmptyRootCard() }
                         else if (gpu == null) item { InfoCard("GPU control interface not detected", "This kernel does not expose a recognized GPU devfreq control interface. CPU, thermal, and battery features can still work.") }
                         else item {
-                            GpuCard(gpu, enabled = !busy, onApply = { min, max ->
+                            GpuCard(gpu, displayName = snapshot.graphics.renderer.takeIf { it != "—" } ?: "GPU", enabled = !busy, onApply = { min, max ->
                                 scope.launch {
                                     busy = true
                                     val result = withContext(Dispatchers.IO) { KernelController.setGpuRange(gpu, min, max) }
@@ -529,7 +529,7 @@ private fun CpuPolicyCard(
 }
 
 @Composable
-private fun GpuCard(gpu: GpuInfo, enabled: Boolean, onApply: (Long, Long) -> Unit) {
+private fun GpuCard(gpu: GpuInfo, displayName: String, enabled: Boolean, onApply: (Long, Long) -> Unit) {
     var minIndex by remember(gpu.minFreq, gpu.frequencies) {
         mutableFloatStateOf(gpu.frequencies.indexOf(gpu.minFreq).coerceAtLeast(0).toFloat())
     }
@@ -540,8 +540,8 @@ private fun GpuCard(gpu: GpuInfo, enabled: Boolean, onApply: (Long, Long) -> Uni
     val safeMax = maxIndex.coerceAtLeast(minIndex).coerceAtMost((freqs.size - 1).coerceAtLeast(0).toFloat())
     val safeMin = minIndex.coerceAtMost(safeMax)
     GlassCard {
-        Text("GPU CONTROL INTERFACE", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-        Text(gpu.name, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("GPU CONTROL", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+        Text(displayName, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("Governor: ${gpu.governor} • Load: ${gpu.busy.ifBlank { "—" }}", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         KeyValue("Current clock", formatMHz(gpu.currentFreq))
