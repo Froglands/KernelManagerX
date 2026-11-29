@@ -446,7 +446,29 @@ private fun Overview(
             TelemetryTile("GPU CLOCK", gpuLabel, "Load $gpuLoad", Icons.Rounded.Tune, Modifier.weight(1f))
         }
 
-        CpuCoreControlCard(snapshot.cpuCores, enabled = enabled, onToggle = onCpuCoreToggle)
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Memory, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("CPU", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
+            snapshot.cpuCores.chunked(4).forEach { group ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    group.forEach { core ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (core.isOnline) formatMHz(core.currentFreq) else "OFF", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("CPU ${core.id}", color = Muted, fontSize = 9.sp)
+                            Text("${core.usagePercent.toInt()}%", color = Cyan, fontSize = 10.sp)
+                        }
+                    }
+                    repeat(4 - group.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            KeyValue("System load", if (root) memory.loadAverage else "—")
+            KeyValue("Little cluster max freq", snapshot.cpuPolicies.firstOrNull()?.let { formatMHz(it.maxFreq) } ?: "—")
+            KeyValue("Big cluster max freq", snapshot.cpuPolicies.lastOrNull()?.let { formatMHz(it.maxFreq) } ?: "—")
+            KeyValue("Governor", snapshot.cpuPolicies.map { it.governor }.distinct().joinToString(" / ").ifBlank { "—" })
+        }
 
         Text("MEMORY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
         GlassCard {
@@ -504,6 +526,29 @@ private fun Overview(
                 if (root) snapshot.batteryTemp else "—", Icons.Rounded.BatteryChargingFull, Modifier.weight(1f))
             TelemetryTile("HOTTEST SENSOR", if (root) snapshot.thermals.firstOrNull()?.let { String.format(Locale.US, "%.1f°C", it.celsius) } ?: "—" else "—",
                 "${snapshot.thermals.size} sensors", Icons.Rounded.Thermostat, Modifier.weight(1f))
+        }
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.BatteryChargingFull, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("BATTERY", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
+            KeyValue("Charge level", if (root) "${snapshot.batteryLevel}%" else "—")
+            KeyValue("Status", if (root) snapshot.batteryStatus else "—")
+            KeyValue("Temperature", if (root) snapshot.batteryTemp else "—")
+            KeyValue("Voltage", if (root) snapshot.batteryVoltage else "—")
+            KeyValue("Current", if (root) snapshot.batteryCurrent else "—")
+        }
+        GlassCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Settings, null, tint = Cyan)
+                Spacer(Modifier.width(8.dp))
+                Text("SYSTEM", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
+            KeyValue("Load average", if (root) memory.loadAverage else "—")
+            KeyValue("Android", android.os.Build.VERSION.RELEASE)
+            KeyValue("Kernel", snapshot.kernel.ifBlank { "—" })
+            KeyValue("Architecture", android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "—")
         }
         Text("Telemetry is discovered from available kernel interfaces. Unsupported readings are shown as unavailable, never simulated.",
             color = Muted, fontSize = 10.sp)
