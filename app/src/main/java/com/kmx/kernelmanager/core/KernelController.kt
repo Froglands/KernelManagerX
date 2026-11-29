@@ -217,74 +217,17 @@ object KernelController {
 
     fun setCpuCoreOnline(core: CpuCore, online: Boolean): Pair<Boolean, String> {
         if (!core.canToggle || core.id == 0) return false to "This CPU core cannot be toggled."
-        val onlineCores = execute("grep -l '^1
-        if (newMin > newMax) return false to "Minimum frequency cannot exceed maximum."
-        if (policy.frequencies.isNotEmpty() &&
-            (newMin !in policy.frequencies || newMax !in policy.frequencies)) {
-            return false to "Frequency is not in the kernel's available frequency table."
-        }
-        val currentMin = readLong("${policy.path}/scaling_min_freq") ?: return false to "Cannot read current minimum."
-        val currentMax = readLong("${policy.path}/scaling_max_freq") ?: return false to "Cannot read current maximum."
-        val minPath = "${policy.path}/scaling_min_freq"
-        val maxPath = "${policy.path}/scaling_max_freq"
-
-        // Keep every intermediate min/max pair valid to avoid transient EINVAL.
-        val commands = when {
-            newMax < currentMin -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
-            newMin > currentMax -> "echo $newMax > '$maxPath' && echo $newMin > '$minPath'"
-            else -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
-        }
-        val result = execute(commands)
-        if (!result.first) return false to "Kernel rejected CPU range: ${result.second}"
-        val verifiedMin = readLong(minPath)
-        val verifiedMax = readLong(maxPath)
-        return if (verifiedMin == newMin && verifiedMax == newMax) true to "CPU limits applied and verified."
-        else false to "Write returned, but read-back verification did not match."
-    }
-
-    fun setCpuGovernor(policy: CpuPolicy, governor: String): Pair<Boolean, String> {
-        if (governor !in policy.governors) return false to "Governor is not listed by this kernel."
-        val path = "${policy.path}/scaling_governor"
-        val result = execute("echo '$governor' > '$path'")
-        if (!result.first) return false to "Governor write failed: ${result.second}"
-        return if (read(path) == governor) true to "Governor applied and verified."
-        else false to "Governor read-back did not match."
-    }
-
-    fun setGpuRange(gpu: GpuInfo, newMin: Long, newMax: Long): Pair<Boolean, String> {
-        if (newMin > newMax) return false to "GPU minimum cannot exceed maximum."
-        if (gpu.frequencies.isNotEmpty() &&
-            (newMin !in gpu.frequencies || newMax !in gpu.frequencies)) {
-            return false to "GPU frequency is not in the driver's available table."
-        }
-        val minPath = "${gpu.path}/min_freq"
-        val maxPath = "${gpu.path}/max_freq"
-        val currentMin = readLong(minPath) ?: return false to "Cannot read GPU minimum."
-        val currentMax = readLong(maxPath) ?: return false to "Cannot read GPU maximum."
-        val commands = when {
-            newMax < currentMin -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
-            newMin > currentMax -> "echo $newMax > '$maxPath' && echo $newMin > '$minPath'"
-            else -> "echo $newMin > '$minPath' && echo $newMax > '$maxPath'"
-        }
-        val result = execute(commands)
-        if (!result.first) return false to "GPU driver rejected limits: ${result.second}"
-        return if (readLong(minPath) == newMin && readLong(maxPath) == newMax)
-            true to "GPU limits applied and verified."
-        else false to "GPU read-back verification failed."
-    }
-}
- /sys/devices/system/cpu/cpu[0-9]*/online 2>/dev/null").second
-        if (!online && onlineCores.lineSequence().count { it.isNotBlank() } <= 1) {
-            return false to "At least one CPU core must remain online."
-        }
+        val onlineCores = execute("grep -l '^1\\$' /sys/devices/system/cpu/cpu[0-9]*/online 2>/dev/null").second
+        // CPU0 is always online and commonly has no separate online sysfs node.
+        val onlineCount = onlineCores.lineSequence().count { it.isNotBlank() } + 1
+        if (!online && onlineCount <= 1) return false to "At least one CPU core must remain online."
         val path = "/sys/devices/system/cpu/cpu${core.id}/online"
         val result = execute("echo ${if (online) 1 else 0} > '$path'")
         if (!result.first) return false to "Kernel rejected CPU core toggle: ${result.second}"
-        val verified = read(path).toIntOrNull() == if (online) 1 else 0
-        return if (verified) true to "CPU${core.id} ${if (online) "enabled" else "disabled"} and verified."
+        val expected = if (online) "1" else "0"
+        return if (read(path) == expected) true to "CPU${core.id} ${if (online) "enabled" else "disabled"} and verified."
         else false to "CPU core state could not be verified."
     }
-
     fun setCpuRange(policy: CpuPolicy, newMin: Long, newMax: Long): Pair<Boolean, String> {
         if (newMin > newMax) return false to "Minimum frequency cannot exceed maximum."
         if (policy.frequencies.isNotEmpty() &&
