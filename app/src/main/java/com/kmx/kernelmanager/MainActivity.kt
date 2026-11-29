@@ -22,6 +22,7 @@ import com.kmx.kernelmanager.core.*
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -62,6 +63,16 @@ private fun KernelManagerXApp() {
     }
 
     LaunchedEffect(Unit) { refresh() }
+
+    // Keep telemetry fresh while the dashboard is visible and root is available.
+    LaunchedEffect(rootGranted) {
+        while (rootGranted) {
+            delay(2500)
+            if (!busy) {
+                snapshot = withContext(Dispatchers.IO) { KernelController.snapshot() }
+            }
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Cyan, background = Bg, surface = Panel,
