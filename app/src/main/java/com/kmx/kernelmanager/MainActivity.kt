@@ -111,7 +111,7 @@ private fun KernelManagerXApp() {
                             "zRAM" -> Icons.Rounded.Compress
                             "Thermal" -> Icons.Rounded.Thermostat
                             "Battery" -> Icons.Rounded.BatteryChargingFull
-                            "Display" -> Icons.Rounded.DisplaySettings
+                            "Display" -> Icons.Rounded.Tune
                             "Overview" -> Icons.Rounded.Dashboard
                             else -> Icons.Rounded.Dashboard
                         }
