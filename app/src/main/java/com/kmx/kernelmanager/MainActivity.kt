@@ -3,7 +3,6 @@ package com.kmx.kernelmanager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,13 +67,10 @@ private fun KernelManagerXApp() {
     // Keep telemetry fresh while the dashboard is visible and root is available.
     LaunchedEffect(rootGranted, selectedTab) {
         if (!rootGranted) return@LaunchedEffect
-        val interval = when (selectedTab) {
-            "CPU", "GPU" -> 900L
-            "RAM", "zRAM" -> 1100L
-            else -> 1500L
-        }
+        // 300 ms target polling while the app is foregrounded and root is available.
+        // A refresh is skipped while a control write is in progress.
         while (rootGranted) {
-            delay(interval)
+            delay(300L)
             if (!busy) snapshot = withContext(Dispatchers.IO) { KernelController.snapshot() }
         }
     }
@@ -105,7 +101,7 @@ private fun KernelManagerXApp() {
             },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF0D131B)) {
-                    listOf("Overview", "Live", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery").forEach { tab ->
+                    listOf("Overview", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery").forEach { tab ->
                         val icon = when (tab) {
                             "CPU" -> Icons.Rounded.Memory
                             "GPU" -> Icons.Rounded.Tune
@@ -114,7 +110,6 @@ private fun KernelManagerXApp() {
                             "Thermal" -> Icons.Rounded.Thermostat
                             "Battery" -> Icons.Rounded.BatteryChargingFull
                             "Overview" -> Icons.Rounded.Dashboard
-                            "Live" -> Icons.Rounded.MonitorHeart
                             else -> Icons.Rounded.Dashboard
                         }
                         NavigationBarItem(
@@ -167,21 +162,6 @@ private fun KernelManagerXApp() {
                     "Overview" -> {
                         item {
                             Overview(snapshot, rootGranted, enabled = !busy, onCpuCoreToggle = { core, online ->
-                                scope.launch {
-                                    busy = true
-                                    val result = withContext(Dispatchers.IO) { KernelController.setCpuCoreOnline(core, online) }
-                                    noticeGood = result.first
-                                    notice = result.second
-                                    refresh()
-                                    snackbar.showSnackbar(notice)
-                                }
-                            })
-                        }
-                    }
-                    "Live" -> {
-                        item { LiveMonitor(snapshot, rootGranted) }
-                        item {
-                            CpuCoreControlCard(snapshot.cpuCores, enabled = !busy, onToggle = { core, online ->
                                 scope.launch {
                                     busy = true
                                     val result = withContext(Dispatchers.IO) { KernelController.setCpuCoreOnline(core, online) }
@@ -333,76 +313,6 @@ private fun KernelManagerXApp() {
     }
 }
 
-@Composable
-private fun LiveMonitor(snapshot: DeviceSnapshot, root: Boolean) {
-    var ramHistory by remember { mutableStateOf(listOf<Float>()) }
-    var zramHistory by remember { mutableStateOf(listOf<Float>()) }
-    var gpuHistory by remember { mutableStateOf(listOf<Float>()) }
-    LaunchedEffect(snapshot.memory.usedMb, snapshot.memory.zramUsedMb, snapshot.gpu?.busy) {
-        fun append(old: List<Float>, value: Float) = (old + value.coerceIn(0f, 100f)).takeLast(48)
-        val mem = snapshot.memory
-        ramHistory = append(ramHistory, if (mem.totalMb > 0) mem.usedMb * 100f / mem.totalMb else 0f)
-        zramHistory = append(zramHistory, if (mem.zramTotalMb > 0) mem.zramUsedMb * 100f / mem.zramTotalMb else 0f)
-        gpuHistory = append(gpuHistory, snapshot.gpu?.busy?.filter { it.isDigit() || it == '.' }?.toFloatOrNull() ?: 0f)
-    }
-    val cores = snapshot.cpuCores
-    val memory = snapshot.memory
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlassCard {
-            Text("LIVE MONITOR", color = Cyan, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            Text("${android.os.Build.MODEL} • ${cores.count { it.isOnline }} / ${cores.size} cores online", color = Muted, fontSize = 11.sp)
-            Text("Telemetry refreshes every 2.5 seconds", color = Muted, fontSize = 10.sp)
-        }
-        Text("CPU PER CORE", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-        if (cores.isEmpty()) InfoCard("CPU core telemetry unavailable", "This kernel does not expose per-core online state.")
-        else cores.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEach { core ->
-                    Surface(modifier = Modifier.weight(1f), color = Color(0xFF050A0D), shape = RoundedCornerShape(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Cyan.copy(alpha = 0.8f))) {
-                        Column(Modifier.padding(vertical = 18.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("CPU ${core.id} • ${if (core.isOnline) core.usagePercent.toInt() else 0}%", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (core.isOnline && core.currentFreq > 0) formatMHz(core.currentFreq) else "Offline", color = Cyan, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text(core.clusterLabel, color = Muted, fontSize = 10.sp)
-                        }
-                    }
-                }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-        Text("GPU", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-        if (snapshot.gpu != null) {
-            MetricHistoryChart("GPU LOAD", gpuHistory, snapshot.gpu.busy, Cyan)
-            GlassCard { KeyValue("GPU", snapshot.gpu.name); KeyValue("Current frequency", formatMHz(snapshot.gpu.currentFreq)); KeyValue("Maximum frequency", formatMHz(snapshot.gpu.maxFreq)); KeyValue("Governor", snapshot.gpu.governor.ifBlank { "—" }) }
-        } else InfoCard("GPU telemetry unavailable", "No supported GPU devfreq interface was detected.")
-        Text("MEMORY", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-        if (root && memory.totalMb > 0) MetricHistoryChart("RAM USAGE", ramHistory, "${memory.usedMb} / ${memory.totalMb} MB", Cyan, "Used ${memory.usedMb} MB • Free ${memory.availableMb} MB")
-        else InfoCard("RAM telemetry unavailable", "Memory statistics are not exposed.")
-        if (root && memory.zramTotalMb > 0) MetricHistoryChart("zRAM USAGE", zramHistory, "${memory.zramUsedMb} / ${memory.zramTotalMb} MB", Color(0xFF9C8CFF), "Original ${memory.zramOriginalMb} MB • Compressed ${memory.zramCompressedMb} MB")
-        else InfoCard("zRAM unavailable", "No active zRAM statistics were detected.")
-    }
-}
-
-@Composable
-private fun MetricHistoryChart(title: String, values: List<Float>, current: String, tint: Color, detail: String = "") {
-    GlassCard {
-        Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp, fontWeight = FontWeight.Bold)
-        Text(current, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
-            val points = values.takeLast(48)
-            if (points.size >= 2) {
-                val path = androidx.compose.ui.graphics.Path()
-                points.forEachIndexed { index, value ->
-                    val x = size.width * index / (points.size - 1).toFloat()
-                    val y = size.height * (1f - value.coerceIn(0f, 100f) / 100f)
-                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()))
-                drawLine(tint.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
-            }
-        }
-        if (detail.isNotBlank()) Text(detail, color = Muted, fontSize = 10.sp)
-    }
-}
 @Composable
 private fun Overview(
     snapshot: DeviceSnapshot,
