@@ -217,7 +217,7 @@ object KernelController {
 
     fun setCpuCoreOnline(core: CpuCore, online: Boolean): Pair<Boolean, String> {
         if (!core.canToggle || core.id == 0) return false to "This CPU core cannot be toggled."
-        val onlineCores = execute("grep -l '^1 /sys/devices/system/cpu/cpu[0-9]*/online 2>/dev/null").second
+        val onlineCores = execute("grep -l '^1$' /sys/devices/system/cpu/cpu[0-9]*/online 2>/dev/null").second
         // CPU0 is always online and commonly has no separate online sysfs node.
         val onlineCount = onlineCores.lineSequence().count { it.isNotBlank() } + 1
         if (!online && onlineCount <= 1) return false to "At least one CPU core must remain online."
