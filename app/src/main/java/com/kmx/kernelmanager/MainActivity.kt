@@ -299,14 +299,14 @@ private fun KernelManagerXApp() {
                         }
                     }
                 }
-                item { TabDescriptionCard(selectedTab) }
+                if (selectedTab != "Overview") item { TabDescriptionFooter(selectedTab) }
             }
         }
     }
 }
 
 @Composable
-private fun TabDescriptionCard(tab: String) {
+private fun TabDescriptionFooter(tab: String) {
     val description = when (tab) {
         "Overview" -> "A live summary of CPU, GPU, memory, battery and thermal activity. Values depend on the telemetry exposed by your device kernel."
         "CPU" -> "Monitor per-core frequency and utilization, manage supported CPU online states, and tune CPU frequency policies and governors. Unsupported controls are hidden."
@@ -318,11 +318,13 @@ private fun TabDescriptionCard(tab: String) {
         "Display" -> "Adjust screen brightness, refresh rate and Night Light color temperature. Some options depend on Android version, display modes and vendor implementation."
         else -> "Device telemetry and controls are discovered dynamically from the running system."
     }
-    GlassCard {
-        Text("ABOUT THIS TAB", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-        Spacer(Modifier.height(5.dp))
-        Text(description, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
-    }
+    Text(
+        text = description,
+        color = Muted,
+        fontSize = 11.sp,
+        lineHeight = 17.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 8.dp)
+    )
 }
 
 private object DisplayController {
