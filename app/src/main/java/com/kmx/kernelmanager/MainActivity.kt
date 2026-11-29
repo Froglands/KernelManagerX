@@ -368,13 +368,14 @@ private fun DisplayControlCard() {
             val t = DisplayController.read("settings get secure night_display_color_temperature").toFloatOrNull()
             val n = DisplayController.read("settings get secure night_display_activated")
             val r = DisplayController.supportedRefreshRates()
-            Triple(b, t, Pair(n, r))
+            val currentRate = DisplayController.read("settings get system peak_refresh_rate").toFloatOrNull()
+            Triple(b, t, Triple(n, r, currentRate))
         }.let { values ->
             brightness = (values.first ?: 128f).coerceIn(1f, 255f)
             temperature = (values.second ?: 5000f).coerceIn(1000f, 10000f)
             nightLight = values.third.first == "1"
             rates = values.third.second
-            selectedRate = rates.maxOrNull()
+            selectedRate = values.third.second.firstOrNull { it == values.third.third?.toInt() }
             message = "Settings loaded. Apply to save changes."
         }
         loading = false
@@ -418,7 +419,7 @@ private fun DisplayControlCard() {
             Text(if (loading) "Please wait…" else "Apply display settings", fontWeight = FontWeight.Bold)
         }
         Text(message, color = Muted, fontSize = 10.sp)
-        Text("Refresh-rate and Night Light settings may be overridden by the device manufacturer or automatic display policies.", color = Muted, fontSize = 10.sp)
+        Text("Refresh-rate and Night Light settings may be overridden by the device manufacturer or automatic display policies. RGB calibration and vendor color profiles are not exposed unless the device provides a supported interface.", color = Muted, fontSize = 10.sp)
     }
 }
 @Composable
