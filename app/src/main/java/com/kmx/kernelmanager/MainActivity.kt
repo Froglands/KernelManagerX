@@ -180,7 +180,17 @@ private fun KernelManagerXApp() {
                     }
                     "CPU" -> {
                         if (!rootGranted) item { EmptyRootCard() }
-                        else if (snapshot.cpuPolicies.isEmpty()) item { InfoCard("CPU policies not detected", "This kernel did not expose cpufreq policies.") }
+                        else item {
+                            GlassCard {
+                                Text("LIVE CPU MONITOR", color = Cyan, fontWeight = FontWeight.Bold)
+                                Text("Updates every 0.9 seconds", color = Muted, fontSize = 10.sp)
+                                snapshot.cpuCores.forEach { core ->
+                                    KeyValue("CPU ${core.id} • ${core.clusterLabel}",
+                                        if (core.isOnline) "${core.usagePercent.toInt()}% • ${formatMHz(core.currentFreq)}" else "Offline")
+                                }
+                            }
+                        }
+                        if (rootGranted && snapshot.cpuPolicies.isEmpty()) item { InfoCard("CPU policies not detected", "This kernel did not expose cpufreq policies.") }
                         else {
                             item {
                                 CpuCoreControlCard(snapshot.cpuCores, enabled = !busy, onToggle = { core, online ->
