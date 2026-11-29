@@ -66,12 +66,16 @@ private fun KernelManagerXApp() {
     LaunchedEffect(Unit) { refresh() }
 
     // Keep telemetry fresh while the dashboard is visible and root is available.
-    LaunchedEffect(rootGranted) {
+    LaunchedEffect(rootGranted, selectedTab) {
+        if (!rootGranted) return@LaunchedEffect
+        val interval = when (selectedTab) {
+            "CPU", "GPU" -> 900L
+            "RAM", "zRAM" -> 1100L
+            else -> 1500L
+        }
         while (rootGranted) {
-            delay(2500)
-            if (!busy) {
-                snapshot = withContext(Dispatchers.IO) { KernelController.snapshot() }
-            }
+            delay(interval)
+            if (!busy) snapshot = withContext(Dispatchers.IO) { KernelController.snapshot() }
         }
     }
 
@@ -101,10 +105,12 @@ private fun KernelManagerXApp() {
             },
             bottomBar = {
                 NavigationBar(containerColor = Color(0xFF0D131B)) {
-                    listOf("Live", "CPU", "GPU", "Thermal", "Battery").forEach { tab ->
+                    listOf("Live", "CPU", "GPU", "RAM", "zRAM", "Thermal", "Battery").forEach { tab ->
                         val icon = when (tab) {
                             "CPU" -> Icons.Rounded.Memory
                             "GPU" -> Icons.Rounded.Tune
+                            "RAM" -> Icons.Rounded.Memory
+                            "zRAM" -> Icons.Rounded.Compress
                             "Thermal" -> Icons.Rounded.Thermostat
                             "Battery" -> Icons.Rounded.BatteryChargingFull
                             "Live" -> Icons.Rounded.MonitorHeart
