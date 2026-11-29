@@ -100,6 +100,7 @@ object KernelController {
                     canToggle = id != 0 && execute("[ -e '$onlinePath' ] && [ -w '$onlinePath' ]").first)
             }
             .sortedBy { it.id }
+            .toList()
 
         val policies = mutableListOf<CpuPolicy>()
         val policyPaths = execute("ls -d /sys/devices/system/cpu/cpufreq/policy* 2>/dev/null").second
