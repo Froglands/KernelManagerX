@@ -145,7 +145,18 @@ private fun KernelManagerXApp() {
                 }
                 when (selectedTab) {
                     "Overview" -> {
-                        item { Overview(snapshot, rootGranted) }
+                        item {
+                            Overview(snapshot, rootGranted, enabled = !busy, onCpuCoreToggle = { core, online ->
+                                scope.launch {
+                                    busy = true
+                                    val result = withContext(Dispatchers.IO) { KernelController.setCpuCoreOnline(core, online) }
+                                    noticeGood = result.first
+                                    notice = result.second
+                                    refresh()
+                                    snackbar.showSnackbar(notice)
+                                }
+                            })
+                        }
                         item {
                             Text("Detected hardware", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -157,7 +168,20 @@ private fun KernelManagerXApp() {
                     "CPU" -> {
                         if (!rootGranted) item { EmptyRootCard() }
                         else if (snapshot.cpuPolicies.isEmpty()) item { InfoCard("CPU policies not detected", "This kernel did not expose cpufreq policies.") }
-                        else items(snapshot.cpuPolicies, key = { it.path }) { policy ->
+                        else {
+                            item {
+                                CpuCoreControlCard(snapshot.cpuCores, enabled = !busy, onToggle = { core, online ->
+                                    scope.launch {
+                                        busy = true
+                                        val result = withContext(Dispatchers.IO) { KernelController.setCpuCoreOnline(core, online) }
+                                        noticeGood = result.first
+                                        notice = result.second
+                                        refresh()
+                                        snackbar.showSnackbar(notice)
+                                    }
+                                })
+                            }
+                            items(snapshot.cpuPolicies, key = { it.path }) { policy ->
                             CpuPolicyCard(policy, onApply = { min, max ->
                                 scope.launch {
                                     busy = true
@@ -177,6 +201,7 @@ private fun KernelManagerXApp() {
                                     snackbar.showSnackbar(notice)
                                 }
                             }, enabled = !busy)
+                            }
                         }
                     }
                     "GPU" -> {
@@ -238,7 +263,12 @@ private fun KernelManagerXApp() {
 }
 
 @Composable
-private fun Overview(snapshot: DeviceSnapshot, root: Boolean) {
+private fun Overview(
+    snapshot: DeviceSnapshot,
+    root: Boolean,
+    enabled: Boolean,
+    onCpuCoreToggle: (CpuCore, Boolean) -> Unit
+) {
     val memory = snapshot.memory
     val ramFraction = if (memory.totalMb > 0) memory.usedMb.toFloat() / memory.totalMb else 0f
     val zramFraction = if (memory.zramTotalMb > 0) memory.zramUsedMb.toFloat() / memory.zramTotalMb else 0f
@@ -274,6 +304,8 @@ private fun Overview(snapshot: DeviceSnapshot, root: Boolean) {
             TelemetryTile("CPU CLOCK", cpuLabel, "${snapshot.cpuPolicies.size} policies", Icons.Rounded.Memory, Modifier.weight(1f))
             TelemetryTile("GPU CLOCK", gpuLabel, "Load $gpuLoad", Icons.Rounded.Tune, Modifier.weight(1f))
         }
+
+        CpuCoreControlCard(snapshot.cpuCores, enabled = enabled, onToggle = onCpuCoreToggle)
 
         Text("MEMORY", color = Cyan, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
         GlassCard {
@@ -355,6 +387,56 @@ private fun TelemetryTile(
             Text(value, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(detail, color = Muted, fontSize = 10.sp, maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun CpuCoreControlCard(
+    cores: List<CpuCore>,
+    enabled: Boolean,
+    onToggle: (CpuCore, Boolean) -> Unit
+) {
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Memory, null, tint = Cyan)
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text("CPU CORE CONTROL", fontWeight = FontWeight.Bold)
+                Text("\${cores.count { it.isOnline }} / \${cores.size} cores online", color = Muted, fontSize = 10.sp)
+            }
+            Surface(color = Color(0xFF15352F), shape = RoundedCornerShape(50)) {
+                Text("HOTPLUG", Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (cores.isEmpty()) {
+            Text("CPU core online controls are not exposed by this kernel.", color = Muted, fontSize = 11.sp)
+        } else {
+            Spacer(Modifier.height(8.dp))
+            cores.forEach { core ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("CPU \${core.id}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        Text(
+                            when {
+                                !core.canToggle -> "Always online / not controllable"
+                                core.isOnline -> "Online"
+                                else -> "Offline"
+                            },
+                            color = if (core.isOnline) Cyan else Muted,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Switch(
+                        checked = core.isOnline,
+                        onCheckedChange = { onToggle(core, it) },
+                        enabled = enabled && core.canToggle
+                    )
+                }
+            }
+        }
+        Text("CPU0 is protected. The app also prevents disabling the last online core.",
+            color = Muted, fontSize = 10.sp)
     }
 }
 
